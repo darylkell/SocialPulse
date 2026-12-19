@@ -32,12 +32,14 @@ local FO_DEFAULTS = {
     watchlist = {},
     manualChars = {},
     linkedChars = {},
+    bnetChars = {},
     lastSeen = {},
 }
 
 local fo = {}     -- overlay frame & widget refs
 local mn = {}     -- dropdown context menu refs
 local pk = {}     -- watchlist picker refs
+local bc = {}     -- Battle.net characters roster popup refs
 local rows = {}
 local entries = {}
 local visibleEntries = {}
@@ -69,8 +71,47 @@ local function GetDB()
     if type(db.watchlist) ~= "table" then db.watchlist = {} end
     if type(db.manualChars) ~= "table" then db.manualChars = {} end
     if type(db.linkedChars) ~= "table" then db.linkedChars = {} end
+    if type(db.bnetChars) ~= "table" then db.bnetChars = {} end
     if type(db.lastSeen) ~= "table" then db.lastSeen = {} end
     return db
+end
+
+local CharKey
+local FormatDisplayName
+
+local function RecordBNetChar(db, bnetKey, charName, realm, classFile, level, zone)
+    if not (db and bnetKey and charName) then return end
+    local ck, short = CharKey(charName)
+    if not ck then return end
+    db.linkedChars[ck] = bnetKey
+    if type(db.bnetChars[bnetKey]) ~= "table" then
+        db.bnetChars[bnetKey] = {}
+    end
+    local rec = db.bnetChars[bnetKey][ck]
+    if type(rec) ~= "table" then
+        rec = {}
+        db.bnetChars[bnetKey][ck] = rec
+    end
+    rec.name = short or charName
+    if realm and realm ~= "" then rec.realm = realm end
+    if classFile and classFile ~= "" then rec.classFile = classFile end
+    if level and tonumber(level) and tonumber(level) > 0 then rec.level = tonumber(level) end
+    if zone and zone ~= "" then rec.zone = zone end
+    rec.lastSeen = time()
+end
+
+local function SyncConversationFromEntry(conv, e)
+    if not conv or not e then return false end
+    local newOnline = e.online and true or false
+    local newClass = e.inGame and e.classFile or (conv.isBNet and nil or conv.classFile)
+    local newLevel = e.inGame and e.level or (conv.isBNet and nil or conv.level)
+    local newZone = e.inGame and e.zone or (e.online and e.presence or nil)
+    local changed = (conv.online ~= newOnline) or (conv.classFile ~= newClass) or (conv.level ~= newLevel) or (conv.zone ~= newZone)
+    conv.online = newOnline
+    conv.classFile = newClass
+    conv.level = newLevel
+    conv.zone = newZone
+    return changed
 end
 
 local function FormatDuration(sec)
@@ -143,7 +184,7 @@ local function ResolveClassFile(localized, file)
     return classLookup[localized]
 end
 
-local function CharKey(name)
+CharKey = function(name)
     name = SafeStr(name)
     if not name then return nil, nil end
     local short = CP:StripRealm(name):gsub("\194\160", " "):gsub("^%s+", ""):gsub("%s+$", "")
@@ -193,6 +234,7 @@ local function GetMatchingConversations(e)
 
     local bnNameLow = e.bnName and string.lower(e.bnName) or nil
     local tagLow = e.tag and string.lower(e.tag) or nil
+    local tagShortLow = e.tagShort and string.lower(e.tagShort) or nil
     local seenConv = {}
 
     for _, conv in pairs(PulseWatchDB.conversations) do
@@ -203,7 +245,7 @@ local function GetMatchingConversations(e)
                     hit = true
                 else
                     local cname = conv.name and string.lower(conv.name) or nil
-                    if cname and (cname == bnNameLow or cname == tagLow) then
+                    if cname and (cname == bnNameLow or cname == tagLow or cname == tagShortLow) then
                         hit = true
                     end
                 end
@@ -275,25 +317,21 @@ local function OpenEntryChat(e)
 
     local targetKey = bestConv and bestConv.key or nil
 
-    if not targetKey then
+    if bestConv then
+        SyncConversationFromEntry(bestConv, e)
+    elseif not targetKey then
         if e.isBNet and e.bnetID then
             local conv = CP:GetOrCreateConversation(e.bnName or e.name, true, e.bnetID, nil)
             if conv then
                 conv.isRequest = false
-                conv.online = e.online
-                if e.classFile then conv.classFile = e.classFile end
-                if e.zone then conv.zone = e.zone end
-                if e.level then conv.level = e.level end
+                SyncConversationFromEntry(conv, e)
                 targetKey = conv.key
             end
         elseif e.whisper then
             local conv = CP:GetOrCreateConversation(e.whisper, false, nil, nil)
             if conv then
                 conv.isRequest = false
-                conv.online = e.online
-                if e.classFile then conv.classFile = e.classFile end
-                if e.zone then conv.zone = e.zone end
-                if e.level then conv.level = e.level end
+                SyncConversationFromEntry(conv, e)
                 targetKey = conv.key
             end
         end
@@ -400,7 +438,7 @@ local function ScanFriends()
                         end
                         if ck then
                             alias[ck] = key
-                            db.linkedChars[ck] = key
+                            RecordBNetChar(db, key, charName, realm, cf, level, area)
                         end
                     elseif online then
                         e.sub = SafeStr(g.richPresence) or "Battle.net"
@@ -462,6 +500,9 @@ local function ScanFriends()
                         owner.sub = (short or "")
                             .. (level and (" " .. tostring(level)) or "")
                             .. (area and (" - " .. area) or "")
+                        RecordBNetChar(db, owner.key, short, nil, cf, level, area)
+                    elseif online then
+                        RecordBNetChar(db, owner.key, short, nil, cf, level, area)
                     end
                 elseif ck and not seen[ck] and (db.showGameFriends or db.manualChars[ck] or db.watchlist[ck]) then
                     local e = {
@@ -511,6 +552,9 @@ local function ScanFriends()
                     owner.sub = (short or "")
                         .. (owner.level and (" " .. tostring(owner.level)) or "")
                         .. (owner.zone and (" - " .. owner.zone) or "")
+                    RecordBNetChar(db, owner.key, short, nil, owner.classFile, owner.level, owner.zone)
+                elseif owner then
+                    RecordBNetChar(db, owner.key, short, nil, ResolveClassFile(gClass, gToken), Plain(gLevel), SafeStr(gZone))
                 elseif ck and db.manualChars[ck] and not seen[ck] then
                     local lvl = Plain(gLevel)
                     local zn = SafeStr(gZone)
@@ -589,15 +633,7 @@ local function ScanFriends()
 
         -- Keep PulseWatch main window & pop-outs live-synced with friend status/zone/character
         for _, conv in ipairs(GetMatchingConversations(e)) do
-            local newOnline = e.online and true or false
-            local newClass = e.inGame and e.classFile or (conv.isBNet and nil or conv.classFile)
-            local newLevel = e.inGame and e.level or (conv.isBNet and nil or conv.level)
-            local newZone = e.inGame and e.zone or (e.online and e.presence or nil)
-            if conv.online ~= newOnline or conv.classFile ~= newClass or conv.level ~= newLevel or conv.zone ~= newZone then
-                conv.online = newOnline
-                conv.classFile = newClass
-                conv.level = newLevel
-                conv.zone = newZone
+            if SyncConversationFromEntry(conv, e) then
                 anyConvChanged = true
             end
         end
@@ -639,22 +675,332 @@ local function ScanFriends()
         if CP.RefreshUI then CP:RefreshUI() end
         if CP.RefreshPopouts then CP:RefreshPopouts() end
     end
+    if bc.frame and bc.frame:IsShown() and bc.render then
+        bc.render()
+    end
+end
+
+local function FindBNetEntryForConv(conv)
+    if not conv then return nil end
+    for _, e in ipairs(entries) do
+        if e.isBNet then
+            if conv.bnetID and e.bnetID and tostring(e.bnetID) == tostring(conv.bnetID) then
+                return e
+            elseif conv.name and ((e.bnName and string.lower(conv.name) == string.lower(e.bnName))
+                or (e.tag and string.lower(conv.name) == string.lower(e.tag))
+                or (e.tagShort and string.lower(conv.name) == string.lower(e.tagShort))) then
+                return e
+            end
+        end
+    end
+    return nil
+end
+
+local BC_ROWS = 8
+local BC_ROW_H = 24
+
+local function RenderBNetCharsPopup()
+    if not (bc.frame and bc.frame:IsShown() and bc.bnetKey) then return end
+    local db = GetDB()
+    if not db then return end
+    local t = CP:GetTheme()
+
+    local entry = byKey[bc.bnetKey]
+    local displayName = (entry and FormatDisplayName(db, entry)) or bc.displayName or "Battle.net Friend"
+    bc.title:SetText("|cff" .. (t.accentHex or "38BDF8") .. displayName .. "|r — Characters")
+
+    local statusLine = ""
+    if entry then
+        local durText = FormatDuration(GetStatusDurationSec(db, entry))
+        if entry.inGame then
+            statusLine = "|cff22C55EIn WoW|r" .. (entry.charName and ("  •  Playing " .. entry.charName) or "")
+        elseif entry.online then
+            statusLine = "|cff38BDF8Online|r  •  " .. (entry.presence or "Battle.net")
+        else
+            statusLine = "|cff94A3B8Offline|r" .. (durText and ("  •  " .. durText .. " ago") or "")
+        end
+        if entry.tag then
+            statusLine = "|cff788496" .. entry.tag .. "|r  •  " .. statusLine
+        end
+    end
+    bc.subtitle:SetText(statusLine)
+
+    -- Collect tracked characters + any legacy linkedChars
+    local rosterMap = type(db.bnetChars[bc.bnetKey]) == "table" and db.bnetChars[bc.bnetKey] or {}
+    local list, seenCk = {}, {}
+    local activeCk = (entry and entry.inGame and entry.charShortLower) and ("c:" .. entry.charShortLower) or nil
+
+    for ck, rec in pairs(rosterMap) do
+        if type(rec) == "table" then
+            seenCk[ck] = true
+            list[#list + 1] = {
+                ck = ck,
+                name = rec.name or ck:sub(3),
+                realm = rec.realm,
+                classFile = rec.classFile,
+                level = rec.level,
+                zone = rec.zone,
+                lastSeen = tonumber(rec.lastSeen) or 0,
+                isActive = (activeCk == ck),
+            }
+        end
+    end
+    for ck, bk in pairs(db.linkedChars) do
+        if bk == bc.bnetKey and not seenCk[ck] then
+            seenCk[ck] = true
+            list[#list + 1] = {
+                ck = ck,
+                name = ck:sub(3),
+                lastSeen = 0,
+                isActive = (activeCk == ck),
+            }
+        end
+    end
+
+    table.sort(list, function(a, b)
+        if a.isActive ~= b.isActive then return a.isActive end
+        if a.lastSeen ~= b.lastSeen then return a.lastSeen > b.lastSeen end
+        return string.lower(a.name) < string.lower(b.name)
+    end)
+
+    bc.list = list
+    local maxOff = math.max(0, #list - BC_ROWS)
+    bc.offset = math.max(0, math.min(bc.offset or 0, maxOff))
+
+    local now = time()
+    bc.empty:SetShown(#list == 0)
+    bc.scrollHint:SetShown(#list > BC_ROWS)
+
+    for i = 1, BC_ROWS do
+        local row = bc.rows[i]
+        local c = list[i + bc.offset]
+        if c then
+            row.ck = c.ck
+            row.zebra:SetShown(i % 2 == 0)
+
+            local tc = c.classFile and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[c.classFile] or nil
+            if tc then
+                row.icon:SetTexCoord(tc[1] + 0.02, tc[2] - 0.02, tc[3] + 0.02, tc[4] - 0.02)
+                row.icon:Show()
+            else
+                row.icon:Hide()
+            end
+
+            local lvlStr = (c.level and c.level > 0) and (" |cff788496(" .. tostring(c.level) .. ")|r") or ""
+            row.name:SetText(c.name .. lvlStr)
+            if c.classFile then
+                local cr, cg, cb = CP:GetClassColorRGB(c.classFile)
+                row.name:SetTextColor(cr, cg, cb)
+            else
+                row.name:SetTextColor(0.92, 0.95, 0.99)
+            end
+
+            local loc = c.zone or "Unknown location"
+            if c.realm and c.realm ~= "" and GetRealmName and c.realm ~= GetRealmName() then
+                loc = loc .. " (" .. c.realm .. ")"
+            end
+            row.loc:SetText(loc)
+
+            if c.isActive then
+                row.seen:SetText("|cff22C55ENow|r")
+            elseif c.lastSeen > 0 and c.lastSeen <= now then
+                row.seen:SetText("|cff94A3B8" .. (FormatDuration(now - c.lastSeen) or "") .. " ago|r")
+            else
+                row.seen:SetText("|cff64748B—|r")
+            end
+
+            row:Show()
+        else
+            row.ck = nil
+            row:Hide()
+        end
+    end
+end
+
+local function BuildBNetCharsPopup()
+    if bc.frame then return end
+    local f = CreateFrame("Frame", "PulseWatchBNetCharsFrame", UIParent, "BackdropTemplate")
+    f:SetSize(410, 294)
+    f:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
+    f:SetFrameStrata("FULLSCREEN_DIALOG")
+    f:SetClampedToScreen(true)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:EnableMouseWheel(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    f:Hide()
+    table.insert(UISpecialFrames, "PulseWatchBNetCharsFrame")
+    CP:RegisterFontRoot(f)
+    bc.frame = f
+    bc.rows = {}
+    bc.offset = 0
+    bc.render = RenderBNetCharsPopup
+
+    bc.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    bc.title:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -10)
+    bc.title:SetPoint("TOPRIGHT", f, "TOPRIGHT", -38, -10)
+    bc.title:SetJustifyH("LEFT")
+    CP:TrackFont(bc.title, 12)
+
+    bc.subtitle = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    bc.subtitle:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -27)
+    bc.subtitle:SetPoint("TOPRIGHT", f, "TOPRIGHT", -14, -27)
+    bc.subtitle:SetJustifyH("LEFT")
+    CP:TrackFont(bc.subtitle, 10)
+
+    local closeBtn = CP:CreateModernBtn(f, 20, 18, "X", function() f:Hide() end)
+    closeBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -10, -10)
+
+    bc.div = CP:CreateGlowDivider(f)
+    bc.div:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -44)
+    bc.div:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, -44)
+
+    -- Column headers
+    local hdrChar = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    hdrChar:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -49)
+    hdrChar:SetText("CHARACTER")
+    CP:TrackFont(hdrChar, 9)
+
+    local hdrLoc = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    hdrLoc:SetPoint("TOPLEFT", f, "TOPLEFT", 156, -49)
+    hdrLoc:SetText("LAST KNOWN LOCATION")
+    CP:TrackFont(hdrLoc, 9)
+
+    local hdrSeen = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    hdrSeen:SetPoint("TOPRIGHT", f, "TOPRIGHT", -36, -49)
+    hdrSeen:SetText("LAST SEEN")
+    CP:TrackFont(hdrSeen, 9)
+
+    bc.empty = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    bc.empty:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -72)
+    bc.empty:SetText("No characters recorded yet. Characters are tracked automatically when seen in WoW.")
+    bc.empty:SetWidth(374)
+    bc.empty:SetJustifyH("LEFT")
+    CP:TrackFont(bc.empty, 10)
+    bc.empty:Hide()
+
+    for i = 1, BC_ROWS do
+        local row = CreateFrame("Frame", nil, f)
+        row:SetHeight(BC_ROW_H)
+        row:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -64 - (i - 1) * BC_ROW_H)
+        row:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, -64 - (i - 1) * BC_ROW_H)
+
+        row.zebra = row:CreateTexture(nil, "BACKGROUND")
+        row.zebra:SetAllPoints()
+        row.zebra:SetColorTexture(1, 1, 1, 0.035)
+        row.zebra:Hide()
+
+        row.icon = row:CreateTexture(nil, "ARTWORK")
+        row.icon:SetSize(14, 14)
+        row.icon:SetPoint("LEFT", row, "LEFT", 4, 0)
+        row.icon:SetTexture(CLASS_ICONS)
+        row.icon:Hide()
+
+        row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        row.name:SetPoint("LEFT", row, "LEFT", 22, 0)
+        row.name:SetWidth(120)
+        row.name:SetJustifyH("LEFT")
+        row.name:SetWordWrap(false)
+        CP:TrackFont(row.name, 10)
+
+        row.delBtn = CP:CreateModernBtn(row, 18, 16, "X", function()
+            if not (row.ck and bc.bnetKey) then return end
+            local db = GetDB()
+            if db.bnetChars[bc.bnetKey] then
+                db.bnetChars[bc.bnetKey][row.ck] = nil
+            end
+            if db.linkedChars[row.ck] == bc.bnetKey then
+                db.linkedChars[row.ck] = nil
+            end
+            RenderBNetCharsPopup()
+        end)
+        row.delBtn:SetPoint("RIGHT", row, "RIGHT", -2, 0)
+
+        row.seen = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        row.seen:SetPoint("RIGHT", row.delBtn, "LEFT", -6, 0)
+        row.seen:SetWidth(54)
+        row.seen:SetJustifyH("RIGHT")
+        row.seen:SetWordWrap(false)
+        CP:TrackFont(row.seen, 9)
+
+        row.loc = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+        row.loc:SetPoint("LEFT", row.name, "RIGHT", 6, 0)
+        row.loc:SetPoint("RIGHT", row.seen, "LEFT", -6, 0)
+        row.loc:SetJustifyH("LEFT")
+        row.loc:SetWordWrap(false)
+        row.loc:SetTextColor(0.74, 0.80, 0.88)
+        CP:TrackFont(row.loc, 10)
+
+        row:Hide()
+        bc.rows[i] = row
+    end
+
+    bc.scrollHint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    bc.scrollHint:SetPoint("BOTTOM", f, "BOTTOM", 0, 38)
+    bc.scrollHint:SetText("Scroll wheel for more characters")
+    CP:TrackFont(bc.scrollHint, 9)
+    bc.scrollHint:Hide()
+
+    -- Manual alt link bar
+    local linkBox = CreateFrame("EditBox", nil, f, "BackdropTemplate")
+    linkBox:SetSize(296, 22)
+    linkBox:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 12, 12)
+    linkBox:SetFontObject("GameFontHighlightSmall")
+    linkBox:SetTextInsets(8, 8, 0, 0)
+    linkBox:SetAutoFocus(false)
+    linkBox:SetMaxLetters(48)
+    CP:RegisterThemedInput(linkBox)
+
+    local ph = linkBox:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    ph:SetPoint("LEFT", linkBox, "LEFT", 9, 0)
+    ph:SetText("Link alt character name...")
+    CP:TrackFont(ph, 10)
+    linkBox:SetScript("OnTextChanged", function(selfBox) ph:SetShown((selfBox:GetText() or "") == "") end)
+    linkBox:SetScript("OnEscapePressed", function(selfBox) selfBox:ClearFocus() end)
+
+    local function DoLinkAlt()
+        local raw = (linkBox:GetText() or ""):gsub("^%s+", ""):gsub("%s+$", "")
+        if raw == "" or not bc.bnetKey then return end
+        local db = GetDB()
+        RecordBNetChar(db, bc.bnetKey, raw, nil, nil, nil, nil)
+        linkBox:SetText("")
+        linkBox:ClearFocus()
+        CP:RefreshFriendsOverlay()
+        RenderBNetCharsPopup()
+    end
+    linkBox:SetScript("OnEnterPressed", DoLinkAlt)
+
+    local linkBtn = CP:CreateModernBtn(f, 80, 22, "+ Link Alt", DoLinkAlt)
+    linkBtn:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -12, 12)
+
+    f:SetScript("OnMouseWheel", function(_, delta)
+        bc.offset = (bc.offset or 0) - delta * 2
+        RenderBNetCharsPopup()
+    end)
+end
+
+function CP:ShowBNetCharsPopup(conv)
+    if not conv then return end
+    BuildBNetCharsPopup()
+    local match = FindBNetEntryForConv(conv)
+    bc.bnetKey = match and match.key or ("b:" .. tostring(conv.name or conv.bnetID or "?"))
+    bc.displayName = conv.shortName or conv.name
+    bc.offset = 0
+    local t = self:GetTheme()
+    self:ApplyFrameTheme(bc.frame, true)
+    if bc.div then
+        bc.div:SetVertexColor(t.accent[1], t.accent[2], t.accent[3], t.borderless and 0.12 or 0.42)
+    end
+    bc.frame:Show()
+    bc.frame:Raise()
+    RenderBNetCharsPopup()
 end
 
 function CP:GetBNetFriendWhoInfo(conv)
     if not conv then return nil end
-    local match = nil
-    for _, e in ipairs(entries) do
-        if e.isBNet then
-            if conv.bnetID and e.bnetID and tostring(e.bnetID) == tostring(conv.bnetID) then
-                match = e
-                break
-            elseif conv.name and e.bnName and string.lower(conv.name) == string.lower(e.bnName) then
-                match = e
-                break
-            end
-        end
-    end
+    local match = FindBNetEntryForConv(conv)
     if not match then
         return {
             name = conv.shortName or conv.name,
@@ -698,6 +1044,7 @@ local function ApplyChromeVisibility(showChrome)
     if fo.divider then fo.divider:SetShown(showChrome) end
     local a = showChrome and 1 or 0
     if fo.title then fo.title:SetAlpha(a) end
+    if fo.chatBtn then fo.chatBtn:SetAlpha(a) end
     if fo.pickBtn then fo.pickBtn:SetAlpha(a) end
     if fo.resizeGrip then fo.resizeGrip:SetAlpha(showChrome and 0.65 or 0) end
 end
@@ -898,7 +1245,7 @@ local function CreateRow(i)
     return r
 end
 
-local function FormatDisplayName(db, e)
+FormatDisplayName = function(db, e)
     if e.isBNet and db.preferBattleTag and e.tagShort then
         return e.tagShort
     end
@@ -1592,6 +1939,13 @@ function CP:ApplyFriendsOverlayTheme()
         self:ApplyFrameTheme(pk.frame, true)
         pk.title:SetText("|cff" .. (t.accentHex or "38BDF8") .. "Watchlist|r")
     end
+    if bc.frame then
+        self:ApplyFrameTheme(bc.frame, true)
+        if bc.div then
+            bc.div:SetVertexColor(t.accent[1], t.accent[2], t.accent[3], t.borderless and 0.12 or 0.42)
+        end
+        if bc.frame:IsShown() then RenderBNetCharsPopup() end
+    end
     RefreshContextMenu()
 
     fo.frame._isHover = nil
@@ -1693,6 +2047,17 @@ function CP:InitFriendsOverlay()
         GameTooltip:Show()
     end)
     fo.pickBtn:HookScript("OnLeave", function() GameTooltip:Hide() end)
+
+    fo.chatBtn = self:CreateModernBtn(f, 36, 18, "Chat", function()
+        if CP.ToggleMainWindow then CP:ToggleMainWindow() end
+    end)
+    fo.chatBtn:SetPoint("RIGHT", fo.pickBtn, "LEFT", -4, 0)
+    fo.chatBtn:HookScript("OnEnter", function(selfBtn)
+        GameTooltip:SetOwner(selfBtn, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Open PulseWatch Main Chat", 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    fo.chatBtn:HookScript("OnLeave", function() GameTooltip:Hide() end)
 
     fo.divider = self:CreateGlowDivider(f)
     fo.divider:SetPoint("TOPLEFT", f, "TOPLEFT", 8, -HEADER_H)

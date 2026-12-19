@@ -1384,11 +1384,12 @@ function CP:RefreshUI()
                 self:ApplyCardSkin(row, t.btnBg[1] * 0.95, t.btnBg[2] * 0.95, t.btnBg[3] * 0.95, 0.56, 0.80, 0.86, 0.98, bOff and 0 or 0.20)
             end
 
+            local dispClass = (conv.isBNet and conv.online == false) and nil or conv.classFile
             if row.avatar then
-                row.avatar:SetClass(conv.classFile, conv.online)
+                row.avatar:SetClass(dispClass, conv.online)
             end
 
-            local hex = self:GetClassHex(conv.classFile)
+            local hex = self:GetClassHex(dispClass)
             local prefix = ""
             if conv.pinned then prefix = "|cffFFD700[*]|r " end
             if conv.muted then prefix = prefix .. "|cff888888[M]|r " end
@@ -1432,19 +1433,22 @@ function CP:RefreshUI()
     local activeConv = self.activeKey and PulseWatchDB.conversations[self.activeKey]
     if activeConv then
         ui.headerBar:Show()
+        local activeClass = (activeConv.isBNet and activeConv.online == false) and nil or activeConv.classFile
         if ui.headerAvatar then
-            ui.headerAvatar:SetClass(activeConv.classFile, activeConv.online)
+            ui.headerAvatar:SetClass(activeClass, activeConv.online)
         end
-        local hex = self:GetClassHex(activeConv.classFile)
+        local hex = self:GetClassHex(activeClass)
         ui.headerName:SetText("|cff" .. hex .. (activeConv.name or "") .. "|r")
 
         local metaParts = {}
         table.insert(metaParts, activeConv.isBNet and ("|cff00B4FF" .. self:L("BNET_TAG") .. "|r") or self:L("WHISPER_TAG"))
-        if activeConv.level and activeConv.level > 0 then
-            table.insert(metaParts, "Lv " .. tostring(activeConv.level))
-        end
-        if activeConv.zone and activeConv.zone ~= "" then
-            table.insert(metaParts, activeConv.zone)
+        if not (activeConv.isBNet and activeConv.online == false) then
+            if activeConv.level and activeConv.level > 0 then
+                table.insert(metaParts, "Lv " .. tostring(activeConv.level))
+            end
+            if activeConv.zone and activeConv.zone ~= "" then
+                table.insert(metaParts, activeConv.zone)
+            end
         end
         if activeConv.online == true then
             table.insert(metaParts, "|cff22C55E" .. self:L("ONLINE") .. "|r")
@@ -1471,7 +1475,10 @@ function CP:RefreshUI()
 
         local isRealChar = (not activeConv.isBNet) and (not activeConv.isTest)
         if ui.btnTrade then ui.btnTrade:SetAlpha(isRealChar and 1.0 or 0.42) end
-        if ui.btnWho then ui.btnWho:SetAlpha(isRealChar and 1.0 or 0.42) end
+        if ui.btnWho then
+            ui.btnWho:SetText(activeConv.isBNet and "Chars" or self:L("WHO"))
+            ui.btnWho:SetAlpha((not activeConv.isTest) and 1.0 or 0.42)
+        end
 
         if activeConv.isRequest then
             if ui.reqTitleText then ui.reqTitleText:SetText("|cffFBBF24!|r  " .. self:L("REQ_BANNER_TITLE")) end
@@ -2745,13 +2752,16 @@ local function RenderPopoutMessages(pf)
 
     local t = CP:GetTheme()
     local bOff = t.borderless and true or false
-    local hex = CP:GetClassHex(conv.classFile)
-    pf.avatar:SetClass(conv.classFile, conv.online)
+    local dispClass = (conv.isBNet and conv.online == false) and nil or conv.classFile
+    local hex = CP:GetClassHex(dispClass)
+    pf.avatar:SetClass(dispClass, conv.online)
     pf.title:SetText("|cff" .. hex .. (conv.shortName or conv.name) .. "|r")
 
     local metaParts = {}
-    if conv.level and conv.level > 0 then table.insert(metaParts, "Lv " .. tostring(conv.level)) end
-    if conv.zone and conv.zone ~= "" then table.insert(metaParts, conv.zone) end
+    if not (conv.isBNet and conv.online == false) then
+        if conv.level and conv.level > 0 then table.insert(metaParts, "Lv " .. tostring(conv.level)) end
+        if conv.zone and conv.zone ~= "" then table.insert(metaParts, conv.zone) end
+    end
     if conv.online == true then
         table.insert(metaParts, "|cff22C55E" .. CP:L("ONLINE") .. "|r")
     elseif conv.online == false then
@@ -2763,7 +2773,10 @@ local function RenderPopoutMessages(pf)
     pf.subMeta:SetText(table.concat(metaParts, " • "))
 
     local isRealChar = (not conv.isBNet) and (not conv.isTest)
-    if pf.btnWho then pf.btnWho:SetAlpha(isRealChar and 1.0 or 0.42) end
+    if pf.btnWho then
+        pf.btnWho:SetText(conv.isBNet and "Chars" or CP:L("WHO"))
+        pf.btnWho:SetAlpha((not conv.isTest) and 1.0 or 0.42)
+    end
     if pf.btnTrade then pf.btnTrade:SetAlpha(isRealChar and 1.0 or 0.42) end
 
     -- Request banner inside pop-out if sender is unknown & unaccepted

@@ -1395,7 +1395,9 @@ function CP:WhoContact(key)
     local conv = key and PulseWatchDB.conversations[key]
     if not conv or conv.isTest then return end
     if conv.isBNet then
-        if self.GetBNetFriendWhoInfo and self.ShowWhoPopup then
+        if self.ShowBNetCharsPopup then
+            self:ShowBNetCharsPopup(conv)
+        elseif self.GetBNetFriendWhoInfo and self.ShowWhoPopup then
             self:ShowWhoPopup(self:GetBNetFriendWhoInfo(conv))
         end
         return
