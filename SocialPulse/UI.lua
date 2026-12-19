@@ -262,6 +262,20 @@ function CP:CreateModernBtn(parent, width, height, text, onClick, template)
     return btn
 end
 
+local function AttachBtnTip(btn, titleOrFn, descOrFn)
+    if not btn then return end
+    btn:HookScript("OnEnter", function(selfBtn)
+        local title = type(titleOrFn) == "function" and titleOrFn(selfBtn) or titleOrFn
+        local desc = type(descOrFn) == "function" and descOrFn(selfBtn) or descOrFn
+        if not title and not desc then return end
+        GameTooltip:SetOwner(selfBtn, "ANCHOR_TOP")
+        if title then GameTooltip:SetText(title, 1, 1, 1) end
+        if desc then GameTooltip:AddLine(desc, 0.78, 0.84, 0.92, true) end
+        GameTooltip:Show()
+    end)
+    btn:HookScript("OnLeave", function() GameTooltip:Hide() end)
+end
+
 -- UI references stored in `ui` table (keeps Lua 5.1 upvalues well below 60)
 
 local function IsInCombatLock()
@@ -2123,26 +2137,55 @@ function CP:InitUI()
         CP:InviteContact(CP.activeKey)
     end)
     ui.btnInvite:SetPoint("BOTTOMLEFT", ui.headerBar, "BOTTOMLEFT", 8, 7)
+    AttachBtnTip(ui.btnInvite, "Invite to Group", "Send a party invite to this player.")
 
     ui.btnWho = self:CreateModernBtn(ui.headerBar, 44, 19, self:L("WHO"), function()
         CP:WhoContact(CP.activeKey)
     end)
     ui.btnWho:SetPoint("LEFT", ui.btnInvite, "RIGHT", 5, 0)
+    AttachBtnTip(ui.btnWho,
+        function()
+            local c = CP.activeKey and SocialPulseDB and SocialPulseDB.conversations[CP.activeKey]
+            return (c and c.isBNet) and "Known Characters" or "Who Lookup"
+        end,
+        function()
+            local c = CP.activeKey and SocialPulseDB and SocialPulseDB.conversations[CP.activeKey]
+            if c and c.isBNet then
+                return "View all tracked WoW characters, levels, and last known locations for this Battle.net friend."
+            end
+            return "Query the server (/who) for this player's level, class, guild, and current zone."
+        end
+    )
 
     ui.btnTrade = self:CreateModernBtn(ui.headerBar, 48, 19, self:L("TRADE"), function()
         CP:TradeContact(CP.activeKey)
     end)
     ui.btnTrade:SetPoint("LEFT", ui.btnWho, "RIGHT", 5, 0)
+    AttachBtnTip(ui.btnTrade, "Trade", "Initiate trade with this character if they are nearby (in-game characters only).")
 
     ui.btnPin = self:CreateModernBtn(ui.headerBar, 52, 19, self:L("PIN"), function()
         CP:TogglePin(CP.activeKey)
     end)
     ui.btnPin:SetPoint("LEFT", ui.btnTrade, "RIGHT", 5, 0)
+    AttachBtnTip(ui.btnPin,
+        function()
+            local c = CP.activeKey and SocialPulseDB and SocialPulseDB.conversations[CP.activeKey]
+            return (c and c.pinned) and "Unpin Conversation" or "Pin Conversation"
+        end,
+        "Keeps this conversation pinned at the top of your sidebar list."
+    )
 
     ui.btnMute = self:CreateModernBtn(ui.headerBar, 50, 19, self:L("MUTE"), function()
         CP:ToggleMute(CP.activeKey)
     end)
     ui.btnMute:SetPoint("LEFT", ui.btnPin, "RIGHT", 5, 0)
+    AttachBtnTip(ui.btnMute,
+        function()
+            local c = CP.activeKey and SocialPulseDB and SocialPulseDB.conversations[CP.activeKey]
+            return (c and c.muted) and "Unmute Alerts" or "Mute Alerts"
+        end,
+        "Silences sounds, popups, and unread badges for this person without /ignoring them. Messages are still logged."
+    )
 
     ui.btnNote = self:CreateModernBtn(ui.headerBar, 42, 19, self:L("NOTE"), function()
         local conv = CP.activeKey and SocialPulseDB.conversations[CP.activeKey]
@@ -2153,6 +2196,7 @@ function CP:InitUI()
         end)
     end)
     ui.btnNote:SetPoint("LEFT", ui.btnMute, "RIGHT", 5, 0)
+    AttachBtnTip(ui.btnNote, "Player Note", "Add or edit a personal note displayed in this conversation's header.")
 
     -- Row 1 Top-Right utility buttons (Pop-out | Copy | Clear)
     ui.btnClear = self:CreateModernBtn(ui.headerBar, 56, 19, self:L("CLEAR_CHAT"), function()
@@ -2164,6 +2208,7 @@ function CP:InitUI()
     end)
     ui.btnClear:SetPoint("TOPRIGHT", ui.headerBar, "TOPRIGHT", -8, -7)
     ui.btnClear:SetFrameLevel(ui.headerBar:GetFrameLevel() + 5)
+    AttachBtnTip(ui.btnClear, "Clear History", "Clears all saved messages from this conversation.")
 
     ui.btnCopyLog = self:CreateModernBtn(ui.headerBar, 54, 19, self:L("COPY_LOG"), function()
         if CP.activeChannel == "whisper" then
@@ -2180,6 +2225,7 @@ function CP:InitUI()
     end)
     ui.btnCopyLog:SetPoint("RIGHT", ui.btnClear, "LEFT", -4, 0)
     ui.btnCopyLog:SetFrameLevel(ui.headerBar:GetFrameLevel() + 5)
+    AttachBtnTip(ui.btnCopyLog, "Copy Chat Log", "Open a selectable copy of this conversation's message history.")
 
     ui.btnPopout = self:CreateModernBtn(ui.headerBar, 40, 19, self:L("POPOUT_BTN"), function()
         if CP.activeKey then
@@ -3041,16 +3087,31 @@ local function CreatePopoutFrame(key)
         CP:InviteContact(pf._cpKey)
     end)
     CP:TrackFont(pf.btnInvite.label, 9)
+    AttachBtnTip(pf.btnInvite, "Invite to Group", "Send a party invite to this player.")
 
     pf.btnWho = CP:CreateModernBtn(pf, 40, 18, CP:L("WHO"), function()
         CP:WhoContact(pf._cpKey)
     end)
     CP:TrackFont(pf.btnWho.label, 9)
+    AttachBtnTip(pf.btnWho,
+        function()
+            local c = pf._cpKey and SocialPulseDB and SocialPulseDB.conversations[pf._cpKey]
+            return (c and c.isBNet) and "Known Characters" or "Who Lookup"
+        end,
+        function()
+            local c = pf._cpKey and SocialPulseDB and SocialPulseDB.conversations[pf._cpKey]
+            if c and c.isBNet then
+                return "View all tracked WoW characters, levels, and last known locations for this Battle.net friend."
+            end
+            return "Query the server (/who) for this player's level, class, guild, and current zone."
+        end
+    )
 
     pf.btnTrade = CP:CreateModernBtn(pf, 46, 18, CP:L("TRADE"), function()
         CP:TradeContact(pf._cpKey)
     end)
     CP:TrackFont(pf.btnTrade.label, 9)
+    AttachBtnTip(pf.btnTrade, "Trade", "Initiate trade with this character if they are nearby (in-game characters only).")
 
     pf.btnNote = CP:CreateModernBtn(pf, 38, 18, CP:L("NOTE"), function()
         local conv = pf._cpKey and SocialPulseDB.conversations[pf._cpKey]
@@ -3062,6 +3123,7 @@ local function CreatePopoutFrame(key)
         end)
     end)
     CP:TrackFont(pf.btnNote.label, 9)
+    AttachBtnTip(pf.btnNote, "Player Note", "Add or edit a personal note displayed in this conversation's header.")
 
     pf.btnCopy = CP:CreateModernBtn(pf, 54, 18, CP:L("COPY_LOG"), function()
         local conv = pf._cpKey and SocialPulseDB.conversations[pf._cpKey]
@@ -3070,11 +3132,13 @@ local function CreatePopoutFrame(key)
         CP:ShowCopyPopup(log, CP:L("EXPORT_TITLE") .. " (" .. (conv.shortName or conv.name) .. ")", true)
     end)
     CP:TrackFont(pf.btnCopy.label, 9)
+    AttachBtnTip(pf.btnCopy, "Copy Chat Log", "Open a selectable copy of this conversation's message history.")
 
     pf.btnClear = CP:CreateModernBtn(pf, 54, 18, CP:L("CLEAR_CHAT"), function()
         CP:ClearConversation(pf._cpKey)
     end)
     CP:TrackFont(pf.btnClear.label, 9)
+    AttachBtnTip(pf.btnClear, "Clear History", "Clears all saved messages from this conversation.")
 
     pf.actionBtns = { pf.btnInvite, pf.btnWho, pf.btnTrade, pf.btnNote, pf.btnCopy, pf.btnClear }
 
