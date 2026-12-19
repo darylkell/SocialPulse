@@ -6,6 +6,7 @@ local _, CP = ...
 -- acknowledge/clear unread messages in one click without starting a reply.
 
 local WIDTH = 264
+local COMPACT_WIDTH = 176
 local HEADER_H = 26
 local ROW_H = 22
 local MAX_ROWS = 14
@@ -19,6 +20,10 @@ local FO_DEFAULTS = {
     showGameFriends = true,
     showOffline = false,
     classIcon = true,
+    showChar = true,
+    showLevel = true,
+    showZone = true,
+    preferBattleTag = false,
     transparent = false,
     onlineSound = false,
     pos = nil,
@@ -304,13 +309,15 @@ local function ScanFriends()
                     local realm = inGame and SafeStr(g.realmName) or nil
                     local cf = inGame and ResolveClassFile(g.className, g.classToken) or nil
 
+                    local tagShort = tag and tag:match("^([^#]+)") or nil
                     local e = {
                         key = key,
                         isBNet = true,
                         bnetID = bnetID,
                         tag = tag,
+                        tagShort = tagShort,
                         bnName = accName,
-                        name = accName or (tag and tag:match("^([^#]+)")) or "?",
+                        name = accName or tagShort or "?",
                         sortName = string.lower(accName or tag or ""),
                         online = online,
                         inGame = inGame,
@@ -319,10 +326,11 @@ local function ScanFriends()
                         classFile = cf,
                         level = level,
                         zone = area,
+                        presence = (not inGame and online) and (SafeStr(g.richPresence) or "Battle.net") or nil,
                         note = SafeStr(a.note),
                     }
 
-                    local tn = tag and tag:match("^([^#]+)")
+                    local tn = tagShort
                     if tn then
                         tn = string.lower(tn)
                         if tagNames[tn] == nil then tagNames[tn] = key else tagNames[tn] = false end
@@ -727,10 +735,45 @@ local function CreateRow(i)
     return r
 end
 
+local function FormatDisplayName(db, e)
+    if e.isBNet and db.preferBattleTag and e.tagShort then
+        return e.tagShort
+    end
+    return e.name
+end
+
+local function FormatSubtext(db, e)
+    local anySub = db.showChar or db.showLevel or db.showZone
+    if not anySub then return "" end
+    if not e.online then return "Offline" end
+    if not e.inGame then
+        return db.showZone and (e.presence or "Battle.net") or ""
+    end
+
+    local charPart = (e.isBNet and db.showChar) and e.charName or nil
+    local lvlPart = (db.showLevel and e.level) and tostring(e.level) or nil
+    local zonePart = (db.showZone and e.zone) and e.zone or nil
+
+    local head = nil
+    if charPart and lvlPart then
+        head = charPart .. " " .. lvlPart
+    else
+        head = charPart or lvlPart
+    end
+
+    if head and zonePart then
+        return head .. " - " .. zonePart
+    end
+    return head or zonePart or ""
+end
+
 local function RenderOverlay()
     if not fo.frame or not fo.frame:IsShown() then return end
     local db = GetDB()
     if not db then return end
+
+    local showSub = (db.showChar or db.showLevel or db.showZone) and true or false
+    fo.frame:SetWidth(showSub and WIDTH or COMPACT_WIDTH)
 
     wipe(visibleEntries)
     for _, e in ipairs(entries) do
@@ -784,7 +827,7 @@ local function RenderOverlay()
             r.name:ClearAllPoints()
             r.name:SetPoint("LEFT", r.status, "RIGHT", tc and 20 or 5, 0)
             local starPrefix = (not db.watchlistOnly and db.watchlist[e.key]) and STAR_ICON or ""
-            r.name:SetText(starPrefix .. e.name)
+            r.name:SetText(starPrefix .. FormatDisplayName(db, e))
 
             if not e.online then
                 r.name:SetTextColor(0.50, 0.54, 0.62)
@@ -797,7 +840,8 @@ local function RenderOverlay()
                 r.name:SetTextColor(0.95, 0.96, 0.98)
             end
 
-            r.sub:SetText(e.sub or "")
+            local subText = FormatSubtext(db, e)
+            r.sub:SetText(subText)
             if e.hiddenOnline then
                 r.sub:SetTextColor(1.0, 0.68, 0.22)
             elseif e.online then
@@ -807,19 +851,39 @@ local function RenderOverlay()
             end
 
             r.sub:ClearAllPoints()
-            r.sub:SetPoint("LEFT", r.name, "RIGHT", 4, 0)
-            if e.unread > 0 then
-                r.unreadBg:Show()
-                r.unreadBorder:Show()
-                r.ackBtn:Show()
-                r.badge:SetText("|cffFF5A5A" .. tostring(e.unread) .. "|r")
-                r.sub:SetPoint("RIGHT", r.badge, "LEFT", -4, 0)
+            if showSub then
+                r.name:SetWidth(94)
+                r.sub:Show()
+                r.sub:SetPoint("LEFT", r.name, "RIGHT", 4, 0)
+                if e.unread > 0 then
+                    r.unreadBg:Show()
+                    r.unreadBorder:Show()
+                    r.ackBtn:Show()
+                    r.badge:SetText("|cffFF5A5A" .. tostring(e.unread) .. "|r")
+                    r.sub:SetPoint("RIGHT", r.badge, "LEFT", -4, 0)
+                else
+                    r.unreadBg:Hide()
+                    r.unreadBorder:Hide()
+                    r.ackBtn:Hide()
+                    r.badge:SetText("")
+                    r.sub:SetPoint("RIGHT", r, "RIGHT", -5, 0)
+                end
             else
-                r.unreadBg:Hide()
-                r.unreadBorder:Hide()
-                r.ackBtn:Hide()
-                r.badge:SetText("")
-                r.sub:SetPoint("RIGHT", r, "RIGHT", -5, 0)
+                r.sub:Hide()
+                r.name:SetWidth(0)
+                if e.unread > 0 then
+                    r.unreadBg:Show()
+                    r.unreadBorder:Show()
+                    r.ackBtn:Show()
+                    r.badge:SetText("|cffFF5A5A" .. tostring(e.unread) .. "|r")
+                    r.name:SetPoint("RIGHT", r.badge, "LEFT", -4, 0)
+                else
+                    r.unreadBg:Hide()
+                    r.unreadBorder:Hide()
+                    r.ackBtn:Hide()
+                    r.badge:SetText("")
+                    r.name:SetPoint("RIGHT", r, "RIGHT", -5, 0)
+                end
             end
 
             r:Show()
@@ -928,57 +992,73 @@ local function BuildContextMenu()
 
     mn.toggles = {}
     local toggleDefs = {
+        { header = "VIEW" },
         { label = "Watchlist Only",   get = function(d) return d.watchlistOnly end,   set = function(d, v) d.watchlistOnly = v; CP:RefreshFriendsOverlay() end },
         { label = "Show Offline",     get = function(d) return d.showOffline end,     set = function(d, v) d.showOffline = v; CP:RefreshFriendsOverlay() end },
-        { label = "Class Icons",      get = function(d) return d.classIcon end,       set = function(d, v) d.classIcon = v; CP:RefreshFriendsOverlay() end },
         { label = "In-Game Friends",  get = function(d) return d.showGameFriends end, set = function(d, v) d.showGameFriends = v; CP:RefreshFriendsOverlay() end },
         { label = "Transparent Mode", get = function(d) return d.transparent end,     set = function(d, v) d.transparent = v; CP:ApplyFriendsOverlayTheme() end },
         { label = "Online Sound",     get = function(d) return d.onlineSound end,     set = function(d, v) d.onlineSound = v end },
+        { header = "ROW DISPLAY" },
+        { label = "Class Icons",      get = function(d) return d.classIcon end,       set = function(d, v) d.classIcon = v; RenderOverlay() end },
+        { label = "Character Name",   get = function(d) return d.showChar end,        set = function(d, v) d.showChar = v; RenderOverlay() end },
+        { label = "Level",            get = function(d) return d.showLevel end,       set = function(d, v) d.showLevel = v; RenderOverlay() end },
+        { label = "Location / Zone",  get = function(d) return d.showZone end,        set = function(d, v) d.showZone = v; RenderOverlay() end },
+        { label = "Prefer BattleTag", get = function(d) return d.preferBattleTag end, set = function(d, v) d.preferBattleTag = v; RenderOverlay() end },
     }
 
     local y = -8
     for _, def in ipairs(toggleDefs) do
-        local btn = CreateFrame("Button", nil, m)
-        btn:SetHeight(22)
-        btn:SetPoint("TOPLEFT", m, "TOPLEFT", 6, y)
-        btn:SetPoint("TOPRIGHT", m, "TOPRIGHT", -6, y)
+        if def.header then
+            if y < -10 then y = y - 4 end
+            local hdr = m:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+            hdr:SetPoint("TOPLEFT", m, "TOPLEFT", 12, y)
+            hdr:SetText(def.header)
+            hdr:SetTextColor(0.55, 0.62, 0.72)
+            CP:TrackFont(hdr, 9)
+            y = y - 16
+        else
+            local btn = CreateFrame("Button", nil, m)
+            btn:SetHeight(21)
+            btn:SetPoint("TOPLEFT", m, "TOPLEFT", 6, y)
+            btn:SetPoint("TOPRIGHT", m, "TOPRIGHT", -6, y)
 
-        local hl = btn:CreateTexture(nil, "HIGHLIGHT")
-        hl:SetAllPoints()
-        hl:SetColorTexture(1, 1, 1, 0.10)
+            local hl = btn:CreateTexture(nil, "HIGHLIGHT")
+            hl:SetAllPoints()
+            hl:SetColorTexture(1, 1, 1, 0.10)
 
-        local boxBorder = btn:CreateTexture(nil, "BACKGROUND")
-        boxBorder:SetSize(12, 12)
-        boxBorder:SetPoint("LEFT", btn, "LEFT", 6, 0)
-        boxBorder:SetColorTexture(0.45, 0.52, 0.62, 0.70)
+            local boxBorder = btn:CreateTexture(nil, "BACKGROUND")
+            boxBorder:SetSize(12, 12)
+            boxBorder:SetPoint("LEFT", btn, "LEFT", 6, 0)
+            boxBorder:SetColorTexture(0.45, 0.52, 0.62, 0.70)
 
-        local box = btn:CreateTexture(nil, "ARTWORK")
-        box:SetSize(10, 10)
-        box:SetPoint("CENTER", boxBorder, "CENTER", 0, 0)
-        box:SetColorTexture(0.08, 0.10, 0.14, 0.95)
+            local box = btn:CreateTexture(nil, "ARTWORK")
+            box:SetSize(10, 10)
+            box:SetPoint("CENTER", boxBorder, "CENTER", 0, 0)
+            box:SetColorTexture(0.08, 0.10, 0.14, 0.95)
 
-        local dot = btn:CreateTexture(nil, "OVERLAY")
-        dot:SetSize(6, 6)
-        dot:SetPoint("CENTER", boxBorder, "CENTER", 0, 0)
-        dot:SetTexture(CP.TEX.CIRCLE_DOT)
-        dot:Hide()
+            local dot = btn:CreateTexture(nil, "OVERLAY")
+            dot:SetSize(6, 6)
+            dot:SetPoint("CENTER", boxBorder, "CENTER", 0, 0)
+            dot:SetTexture(CP.TEX.CIRCLE_DOT)
+            dot:Hide()
 
-        local lbl = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        lbl:SetPoint("LEFT", boxBorder, "RIGHT", 8, 0)
-        lbl:SetPoint("RIGHT", btn, "RIGHT", -6, 0)
-        lbl:SetJustifyH("LEFT")
-        lbl:SetText(def.label)
-        CP:TrackFont(lbl, 10)
+            local lbl = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            lbl:SetPoint("LEFT", boxBorder, "RIGHT", 8, 0)
+            lbl:SetPoint("RIGHT", btn, "RIGHT", -6, 0)
+            lbl:SetJustifyH("LEFT")
+            lbl:SetText(def.label)
+            CP:TrackFont(lbl, 10)
 
-        btn:SetScript("OnClick", function()
-            local db = GetDB()
-            if not db then return end
-            def.set(db, not def.get(db))
-            RefreshContextMenu()
-        end)
+            btn:SetScript("OnClick", function()
+                local db = GetDB()
+                if not db then return end
+                def.set(db, not def.get(db))
+                RefreshContextMenu()
+            end)
 
-        mn.toggles[#mn.toggles + 1] = { get = def.get, box = box, boxBorder = boxBorder, dot = dot, label = lbl }
-        y = y - 22
+            mn.toggles[#mn.toggles + 1] = { get = def.get, box = box, boxBorder = boxBorder, dot = dot, label = lbl }
+            y = y - 21
+        end
     end
 
     y = y - 4
