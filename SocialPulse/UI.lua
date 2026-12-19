@@ -1008,6 +1008,8 @@ local function FormatCompactFeedGroup(g, conv, isChannel, activeQ, theme)
         tagPrefix = "|cffFF4444[RW]|r "
     elseif isChannel and g.tag == "L" then
         tagPrefix = "|cffFFD700[L]|r "
+    elseif isChannel and g.tag == "O" then
+        tagPrefix = "|cff40C0FF[O]|r "
     end
 
     local dispLines = {}

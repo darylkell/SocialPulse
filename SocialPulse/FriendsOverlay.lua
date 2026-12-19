@@ -40,6 +40,7 @@ local FO_DEFAULTS = {
     width = nil,
     watchlist = {},
     mutedKeys = {},
+    mutedLabels = {},
     manualChars = {},
     linkedChars = {},
     bnetChars = {},
@@ -61,6 +62,7 @@ local fo = {}     -- overlay frame & widget refs
 local mn = {}     -- dropdown context menu refs
 local rm = {}     -- per-row right-click menu refs
 local pk = {}     -- watchlist picker refs
+local mm = {}     -- muted alerts manager popup refs
 local bc = {}     -- Battle.net characters roster popup refs
 local rows = {}
 local entries = {}
@@ -92,6 +94,7 @@ local function GetDB()
     end
     if type(db.watchlist) ~= "table" then db.watchlist = {} end
     if type(db.mutedKeys) ~= "table" then db.mutedKeys = {} end
+    if type(db.mutedLabels) ~= "table" then db.mutedLabels = {} end
     if type(db.manualChars) ~= "table" then db.manualChars = {} end
     if type(db.linkedChars) ~= "table" then db.linkedChars = {} end
     if type(db.bnetChars) ~= "table" then db.bnetChars = {} end
@@ -884,16 +887,25 @@ function CP:SyncMuteFromConversation(conv)
     local val = conv.muted and true or nil
     if conv.isBNet then
         local match = FindBNetEntryForConv(conv)
-        if match then db.mutedKeys[match.key] = val end
+        if match then
+            db.mutedKeys[match.key] = val
+            db.mutedLabels[match.key] = val and (match.name .. (match.tag and (" (" .. match.tag .. ")") or "")) or nil
+        end
     else
         local shortLow = conv.name and string.lower(self:StripRealm(conv.name)) or nil
         if shortLow then
             local ck = "c:" .. shortLow
             db.mutedKeys[ck] = val
+            db.mutedLabels[ck] = val and (conv.shortName or self:StripRealm(conv.name)) or nil
             local bk = alias[ck] or db.linkedChars[ck]
-            if bk then db.mutedKeys[bk] = val end
+            if bk then
+                db.mutedKeys[bk] = val
+                local bEntry = byKey[bk]
+                db.mutedLabels[bk] = val and (bEntry and bEntry.name or bk:sub(3)) or nil
+            end
         end
     end
+    if mm.frame and mm.frame:IsShown() and mm.render then mm.render() end
 end
 
 function CP:ShouldNotifyConversation(conv)
@@ -2167,6 +2179,7 @@ local function BuildContextMenu()
             RefreshContextMenu()
         end },
         { label = "Manage Watchlist...", tip = "Open the searchable picker to check/uncheck watched friends or manually add character names.", fn = function() HideContextMenu(); CP:ToggleFriendsPicker() end },
+        { label = "Manage Muted...",     tip = "View everyone you've muted alerts for, manually mute any Battle.net friend or character, or unmute them.", fn = function() HideContextMenu(); CP:ToggleMutedManager() end },
         { label = "Mark All Read",       tip = "Clear all unread indicators across the overlay, floating bubble, minimap badge, and chat windows.", fn = function()
             HideContextMenu()
             if CP.MarkAllRead then
@@ -2319,12 +2332,14 @@ local function BuildRowMenu()
         local db = GetDB()
         local muted = not (db.mutedKeys[e.key] == true)
         db.mutedKeys[e.key] = muted and true or nil
+        db.mutedLabels[e.key] = muted and (e.name .. (e.tag and (" (" .. e.tag .. ")") or "")) or nil
         for _, conv in ipairs(GetMatchingConversations(e)) do
             conv.muted = muted
         end
         if CP.UpdateMinimapBadge then CP:UpdateMinimapBadge() end
         if CP.UpdateWidget then CP:UpdateWidget() end
         if CP.RefreshUI then CP:RefreshUI() end
+        if mm.frame and mm.frame:IsShown() and mm.render then mm.render() end
         CP:RefreshFriendsOverlay()
     end)
 end
@@ -2635,6 +2650,292 @@ function CP:ToggleFriendsPicker()
     end
 end
 
+---------------------------------------------------------------------------- Muted Alerts Manager
+local MM_ROWS = 10
+local MM_ROW_H = 22
+
+local function SetMuteStateByKey(key, muted, label)
+    local db = GetDB()
+    if not (db and key) then return end
+    db.mutedKeys[key] = muted and true or nil
+    db.mutedLabels[key] = muted and (label or db.mutedLabels[key] or key:sub(3)) or nil
+
+    -- Sync with any matching entry & SocialPulse conversations
+    local matchedEntry = byKey[key]
+    if not matchedEntry then
+        for _, e in ipairs(entries) do
+            if e.key == key then matchedEntry = e break end
+        end
+    end
+    if matchedEntry then
+        for _, conv in ipairs(GetMatchingConversations(matchedEntry)) do
+            conv.muted = muted and true or false
+        end
+    elseif SocialPulseDB and SocialPulseDB.conversations then
+        if key:sub(1, 2) == "c:" then
+            local wantLow = key:sub(3)
+            for _, conv in pairs(SocialPulseDB.conversations) do
+                if conv and (not conv.isBNet) and conv.name and string.lower(CP:StripRealm(conv.name)) == wantLow then
+                    conv.muted = muted and true or false
+                end
+            end
+        elseif key:sub(1, 5) == "conv:" then
+            local conv = SocialPulseDB.conversations[key:sub(6)]
+            if conv then conv.muted = muted and true or false end
+        end
+    end
+
+    if CP.UpdateMinimapBadge then CP:UpdateMinimapBadge() end
+    if CP.UpdateWidget then CP:UpdateWidget() end
+    if CP.RefreshUI then CP:RefreshUI() end
+    CP:RefreshFriendsOverlay()
+end
+
+local function RenderMutedManager()
+    if not (mm.frame and mm.frame:IsShown()) then return end
+    local db = GetDB()
+    if not db then return end
+    local t = CP:GetTheme()
+
+    local list, seenKeys = {}, {}
+
+    -- 1. All keys in db.mutedKeys (both B.net and characters)
+    for k, on in pairs(db.mutedKeys) do
+        if on then
+            seenKeys[k] = true
+            local e = byKey[k]
+            local label = nil
+            local kindTag = (k:sub(1, 2) == "b:") and "|cff00B4FF[BNet]|r " or "|cff94A3B8[Char]|r "
+            if e then
+                label = e.name .. (e.tag and (" |cff788496" .. e.tag .. "|r") or "")
+            else
+                label = db.mutedLabels[k] or k:sub(3)
+            end
+            list[#list + 1] = { key = k, text = kindTag .. label, sort = string.lower(e and e.name or db.mutedLabels[k] or k) }
+        end
+    end
+
+    -- 2. Any muted conversations in SocialPulseDB not already covered by db.mutedKeys
+    if SocialPulseDB and SocialPulseDB.conversations then
+        for convKey, conv in pairs(SocialPulseDB.conversations) do
+            if conv and conv.muted then
+                local covered = false
+                if conv.isBNet then
+                    local me = FindBNetEntryForConv(conv)
+                    if me and seenKeys[me.key] then covered = true end
+                else
+                    local sl = conv.name and string.lower(CP:StripRealm(conv.name)) or nil
+                    if sl and seenKeys["c:" .. sl] then covered = true end
+                end
+                if not covered then
+                    local mk = "conv:" .. convKey
+                    local kindTag = conv.isBNet and "|cff00B4FF[BNet]|r " or "|cff94A3B8[Char]|r "
+                    local nm = conv.shortName or conv.name or convKey
+                    list[#list + 1] = { key = mk, text = kindTag .. nm, sort = string.lower(nm) }
+                end
+            end
+        end
+    end
+
+    table.sort(list, function(a, b) return a.sort < b.sort end)
+    mm.list = list
+    mm.title:SetText("|cff" .. (t.accentHex or "38BDF8") .. "Muted Alerts|r |cff94A3B8(" .. #list .. ")|r")
+    mm.empty:SetShown(#list == 0)
+
+    local maxOff = math.max(0, #list - MM_ROWS)
+    mm.offset = math.max(0, math.min(mm.offset or 0, maxOff))
+    mm.scrollHint:SetShown(#list > MM_ROWS)
+
+    for i = 1, MM_ROWS do
+        local row = mm.rows[i]
+        local item = list[i + mm.offset]
+        if item then
+            row.muteKey = item.key
+            row.zebra:SetShown(i % 2 == 0)
+            row.label:SetText(item.text)
+            row:Show()
+        else
+            row.muteKey = nil
+            row:Hide()
+        end
+    end
+end
+
+local function BuildMutedManager()
+    if mm.frame then return end
+    local f = CreateFrame("Frame", "SocialPulseMutedManager", UIParent, "BackdropTemplate")
+    f:SetSize(316, 314)
+    f:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
+    f:SetFrameStrata("DIALOG")
+    f:SetClampedToScreen(true)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:EnableMouseWheel(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    f:Hide()
+    table.insert(UISpecialFrames, "SocialPulseMutedManager")
+    CP:RegisterFontRoot(f)
+    mm.frame = f
+    mm.rows = {}
+    mm.offset = 0
+    mm.render = RenderMutedManager
+
+    mm.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    mm.title:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -10)
+    mm.title:SetText("Muted Alerts")
+    CP:TrackFont(mm.title, 12)
+
+    local closeBtn = CP:CreateModernBtn(f, 20, 18, "X", function() f:Hide() end)
+    closeBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -8, -8)
+
+    local clearAllBtn = CP:CreateModernBtn(f, 70, 18, "Unmute All", function()
+        local db = GetDB()
+        wipe(db.mutedKeys)
+        wipe(db.mutedLabels)
+        if SocialPulseDB and SocialPulseDB.conversations then
+            for _, conv in pairs(SocialPulseDB.conversations) do
+                if conv then conv.muted = false end
+            end
+        end
+        if CP.UpdateMinimapBadge then CP:UpdateMinimapBadge() end
+        if CP.UpdateWidget then CP:UpdateWidget() end
+        if CP.RefreshUI then CP:RefreshUI() end
+        CP:RefreshFriendsOverlay()
+        RenderMutedManager()
+    end)
+    clearAllBtn:SetPoint("RIGHT", closeBtn, "LEFT", -4, 0)
+
+    mm.empty = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    mm.empty:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -44)
+    mm.empty:SetWidth(286)
+    mm.empty:SetJustifyH("LEFT")
+    mm.empty:SetText("No muted people or characters. Right-click anyone on the overlay or type a name / BattleTag below.")
+    CP:TrackFont(mm.empty, 10)
+    mm.empty:Hide()
+
+    for i = 1, MM_ROWS do
+        local row = CreateFrame("Frame", nil, f)
+        row:SetHeight(MM_ROW_H)
+        row:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -36 - (i - 1) * MM_ROW_H)
+        row:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, -36 - (i - 1) * MM_ROW_H)
+
+        row.zebra = row:CreateTexture(nil, "BACKGROUND")
+        row.zebra:SetAllPoints()
+        row.zebra:SetColorTexture(1, 1, 1, 0.035)
+        row.zebra:Hide()
+
+        row.unmuteBtn = CP:CreateModernBtn(row, 54, 18, "Unmute", function()
+            if row.muteKey then
+                SetMuteStateByKey(row.muteKey, false)
+                RenderMutedManager()
+            end
+        end)
+        row.unmuteBtn:SetPoint("RIGHT", row, "RIGHT", 0, 0)
+
+        row.label = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        row.label:SetPoint("LEFT", row, "LEFT", 4, 0)
+        row.label:SetPoint("RIGHT", row.unmuteBtn, "LEFT", -6, 0)
+        row.label:SetJustifyH("LEFT")
+        row.label:SetWordWrap(false)
+        CP:TrackFont(row.label, 10)
+
+        row:Hide()
+        mm.rows[i] = row
+    end
+
+    mm.scrollHint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    mm.scrollHint:SetPoint("BOTTOM", f, "BOTTOM", 0, 38)
+    mm.scrollHint:SetText("Scroll wheel for more")
+    CP:TrackFont(mm.scrollHint, 9)
+    mm.scrollHint:Hide()
+
+    local addBox = CreateFrame("EditBox", nil, f, "BackdropTemplate")
+    addBox:SetSize(214, 22)
+    addBox:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 12, 12)
+    addBox:SetFontObject("GameFontHighlightSmall")
+    addBox:SetTextInsets(8, 8, 0, 0)
+    addBox:SetAutoFocus(false)
+    addBox:SetMaxLetters(48)
+    CP:RegisterThemedInput(addBox)
+
+    local ph = addBox:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    ph:SetPoint("LEFT", addBox, "LEFT", 9, 0)
+    ph:SetText("Mute character or BattleTag...")
+    CP:TrackFont(ph, 10)
+    addBox:SetScript("OnTextChanged", function(selfBox) ph:SetShown((selfBox:GetText() or "") == "") end)
+    addBox:SetScript("OnEscapePressed", function(selfBox) selfBox:ClearFocus() end)
+
+    local function DoAddMute()
+        local raw = (addBox:GetText() or ""):gsub("^%s+", ""):gsub("%s+$", "")
+        if raw == "" then return end
+        local low = string.lower(raw)
+
+        -- Match Battle.net friend by BattleTag, tag prefix, accountName, or active/linked character first
+        local foundBNet = nil
+        for _, e in ipairs(entries) do
+            if e.isBNet then
+                if (e.tag and string.lower(e.tag) == low)
+                    or (e.tagShort and string.lower(e.tagShort) == low)
+                    or (e.bnName and string.lower(e.bnName) == low)
+                    or (e.name and string.lower(e.name) == low)
+                    or (e.charShortLower and e.charShortLower == low) then
+                    foundBNet = e
+                    break
+                end
+            end
+        end
+
+        if foundBNet then
+            SetMuteStateByKey(foundBNet.key, true, foundBNet.name .. (foundBNet.tag and (" (" .. foundBNet.tag .. ")") or ""))
+        elseif raw:find("#", 1, true) then
+            -- Explicit BattleTag not currently matched in entries
+            SetMuteStateByKey("b:" .. raw, true, raw)
+        else
+            local ck, short = CharKey(raw)
+            if ck then
+                SetMuteStateByKey(ck, true, short or raw)
+            end
+        end
+
+        addBox:SetText("")
+        addBox:ClearFocus()
+        RenderMutedManager()
+    end
+    addBox:SetScript("OnEnterPressed", DoAddMute)
+
+    local addBtn = CP:CreateModernBtn(f, 70, 22, "+ Mute", DoAddMute)
+    addBtn:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -12, 12)
+
+    f:SetScript("OnMouseWheel", function(_, delta)
+        mm.offset = (mm.offset or 0) - delta * 2
+        RenderMutedManager()
+    end)
+end
+
+function CP:ToggleMutedManager()
+    BuildMutedManager()
+    if mm.frame:IsShown() then
+        mm.frame:Hide()
+    else
+        mm.frame:ClearAllPoints()
+        local cx = fo.frame and fo.frame:GetCenter()
+        if fo.frame and fo.frame:IsShown() then
+            if cx and cx < (UIParent:GetWidth() / 2) then
+                mm.frame:SetPoint("TOPLEFT", fo.frame, "TOPRIGHT", 8, 0)
+            else
+                mm.frame:SetPoint("TOPRIGHT", fo.frame, "TOPLEFT", -8, 0)
+            end
+        else
+            mm.frame:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
+        end
+        CP:ApplyFrameTheme(mm.frame, true)
+        mm.frame:Show()
+        RenderMutedManager()
+    end
+end
+
 function CP:UpdateFriendsOverlayVisibility()
     if not fo.frame then return end
     local show = (SocialPulseDB == nil) or (SocialPulseDB.showFriendsOverlay ~= false)
@@ -2663,6 +2964,10 @@ function CP:ApplyFriendsOverlayTheme()
     if pk.frame then
         self:ApplyFrameTheme(pk.frame, true)
         pk.title:SetText("|cff" .. (t.accentHex or "38BDF8") .. "Watchlist|r")
+    end
+    if mm.frame then
+        self:ApplyFrameTheme(mm.frame, true)
+        if mm.frame:IsShown() then RenderMutedManager() end
     end
     if bc.frame then
         self:ApplyFrameTheme(bc.frame, true)

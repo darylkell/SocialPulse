@@ -448,9 +448,13 @@ function CP:IsChannelAvailable(chanId)
 end
 
 function CP:GetChannelStatusText(chanId)
+    local ch = self.channels and self.channels[chanId]
+    local savedCount = (ch and ch.messages) and #ch.messages or 0
+    local savedSuffix = (savedCount > 0) and ("  •  |cff94A3B8" .. tostring(savedCount) .. " saved|r") or ""
+
     if chanId == "guild" then
         if not self:IsChannelAvailable("guild") then
-            return "|cff94A3B8" .. self:L("NOT_IN_GUILD") .. "|r"
+            return "|cff94A3B8" .. self:L("NOT_IN_GUILD") .. "|r" .. savedSuffix
         end
         local gName = GetGuildInfo and GetGuildInfo("player")
         local onlineCount = 0
@@ -463,19 +467,19 @@ function CP:GetChannelStatusText(chanId)
         if onlineCount > 0 then
             table.insert(parts, "|cff22C55E" .. tostring(onlineCount) .. " " .. self:L("ONLINE") .. "|r")
         end
-        return (#parts > 0) and table.concat(parts, "  •  ") or self:L("CHAN_GUILD")
+        return ((#parts > 0) and table.concat(parts, "  •  ") or self:L("CHAN_GUILD")) .. savedSuffix
     elseif chanId == "party" then
         if not self:IsChannelAvailable("party") then
-            return "|cff94A3B8" .. self:L("NOT_IN_PARTY") .. "|r"
+            return "|cff94A3B8" .. self:L("NOT_IN_PARTY") .. "|r" .. savedSuffix
         end
         local count = (GetNumGroupMembers and GetNumGroupMembers()) or ((GetNumPartyMembers and GetNumPartyMembers() or 0) + 1)
-        return string.format(self:L("CHAN_MEMBERS"), math.max(1, count))
+        return string.format(self:L("CHAN_MEMBERS"), math.max(1, count)) .. savedSuffix
     elseif chanId == "raid" then
         if not self:IsChannelAvailable("raid") then
-            return "|cff94A3B8" .. self:L("NOT_IN_RAID") .. "|r"
+            return "|cff94A3B8" .. self:L("NOT_IN_RAID") .. "|r" .. savedSuffix
         end
         local count = (GetNumGroupMembers and GetNumGroupMembers()) or (GetNumRaidMembers and GetNumRaidMembers() or 0)
-        return string.format(self:L("CHAN_MEMBERS"), math.max(1, count))
+        return string.format(self:L("CHAN_MEMBERS"), math.max(1, count)) .. savedSuffix
     end
     return ""
 end
@@ -552,7 +556,7 @@ function CP:HandleChannelMessage(chanId, sender, msg, guid, tag)
         classFile = classFile,
         tag = tag,
     })
-    if #ch.messages > 150 then
+    if #ch.messages > 500 then
         table.remove(ch.messages, 1)
     end
 
@@ -1403,6 +1407,20 @@ function CP:PruneOldConversations(silent)
             end
         end
     end
+    if SocialPulseDB.channels then
+        for _, ch in pairs(SocialPulseDB.channels) do
+            if ch and type(ch.messages) == "table" then
+                local kept = {}
+                for i = 1, #ch.messages do
+                    local m = ch.messages[i]
+                    if m and (m.time or 0) >= cutoff then
+                        kept[#kept + 1] = m
+                    end
+                end
+                ch.messages = kept
+            end
+        end
+    end
     if removed > 0 then
         if self.RefreshUI then self:RefreshUI() end
         if self.UpdateMinimapBadge then self:UpdateMinimapBadge() end
@@ -1800,6 +1818,7 @@ eventFrame:RegisterEvent("CHAT_MSG_WHISPER_INFORM")
 eventFrame:RegisterEvent("CHAT_MSG_BN_WHISPER")
 eventFrame:RegisterEvent("CHAT_MSG_BN_WHISPER_INFORM")
 eventFrame:RegisterEvent("CHAT_MSG_GUILD")
+pcall(eventFrame.RegisterEvent, eventFrame, "CHAT_MSG_OFFICER")
 eventFrame:RegisterEvent("CHAT_MSG_PARTY")
 eventFrame:RegisterEvent("CHAT_MSG_PARTY_LEADER")
 eventFrame:RegisterEvent("CHAT_MSG_RAID")
@@ -1907,6 +1926,10 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
         local msg, sender, _, _, _, _, _, _, _, _, _, guid = ...
         CP:HandleChannelMessage("guild", sender, msg, guid, nil)
 
+    elseif event == "CHAT_MSG_OFFICER" then
+        local msg, sender, _, _, _, _, _, _, _, _, _, guid = ...
+        CP:HandleChannelMessage("guild", sender, msg, guid, "O")
+
     elseif event == "CHAT_MSG_PARTY" then
         local msg, sender, _, _, _, _, _, _, _, _, _, guid = ...
         CP:HandleChannelMessage("party", sender, msg, guid, nil)
@@ -2011,6 +2034,8 @@ SlashCmdList["SOCIALPULSE"] = function(input)
         if CP.ToggleFriendsOverlay then CP:ToggleFriendsOverlay() end
     elseif cmd == "watch" or cmd == "watchlist" then
         if CP.ToggleFriendsPicker then CP:ToggleFriendsPicker() end
+    elseif cmd == "muted" or cmd == "mute" then
+        if CP.ToggleMutedManager then CP:ToggleMutedManager() end
     elseif cmd == "test" then
         CP:SimulateTestWhisper()
     elseif cmd == "theme" and arg ~= "" then
