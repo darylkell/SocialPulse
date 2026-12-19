@@ -151,6 +151,8 @@ local DEFAULTS = {
     showMsgClass = true,
     showMsgLevel = true,
     msgClassStyle = "icon",
+    showJoinLeave = true,
+    mergeSameRosterSessions = false,
     minimapAngle = 232,
     conversations = {},
     channels = {},
@@ -769,6 +771,143 @@ function CP:EnforceSessionCap(chanId)
     end
 end
 
+CP.liveGroupRoster = { party = nil, raid = nil }
+
+local function RosterSignature(members)
+    if type(members) ~= "table" or #members == 0 then return nil end
+    local seen, sorted = {}, {}
+    for _, n in ipairs(members) do
+        local low = string.lower(tostring(n or ""))
+        if low ~= "" and not seen[low] then
+            seen[low] = true
+            sorted[#sorted + 1] = low
+        end
+    end
+    if #sorted == 0 then return nil end
+    table.sort(sorted)
+    return table.concat(sorted, ",")
+end
+
+local function BuildRosterMap(members)
+    local map = {}
+    for _, n in ipairs(members or {}) do
+        local low = string.lower(tostring(n or ""))
+        if low ~= "" then map[low] = n end
+    end
+    return map
+end
+
+local function SessionHasChatMessages(sess)
+    if not sess or type(sess.messages) ~= "table" then return false end
+    for _, m in ipairs(sess.messages) do
+        if m and m.dir ~= "sys" then return true end
+    end
+    return false
+end
+
+function CP:GetSessionDisplayTitle(sess)
+    if not sess then return "Session" end
+    if sess.customName and sess.customName ~= "" then
+        return sess.customName
+    end
+    return (sess.zone and sess.zone ~= "") and sess.zone or "Session"
+end
+
+function CP:RenameSession(chanId, sid, newName)
+    local s = self:GetSessionById(chanId, sid)
+    if not s then return end
+    local clean = tostring(newName or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    s.customName = (clean ~= "") and clean or nil
+    if self.RefreshUI then self:RefreshUI() end
+end
+
+function CP:SetSessionNote(chanId, sid, note)
+    local s = self:GetSessionById(chanId, sid)
+    if not s then return end
+    local clean = tostring(note or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    s.note = (clean ~= "") and clean or nil
+    if self.RefreshUI then self:RefreshUI() end
+end
+
+function CP:TryMergeSessionByRoster(chanId, finishedSess)
+    if not (SocialPulseDB and SocialPulseDB.mergeSameRosterSessions) then return false end
+    if not finishedSess or not SessionHasChatMessages(finishedSess) then return false end
+    local sig = RosterSignature(finishedSess.members)
+    if not sig then return false end
+
+    local list = self:GetSessionList(chanId)
+    local target, targetTime = nil, -1
+    for _, s in ipairs(list) do
+        if s and s ~= finishedSess and not s.active and not s.isDemo then
+            if RosterSignature(s.members) == sig then
+                local lt = tonumber(s.lastTime or s.startedAt) or 0
+                if lt > targetTime then
+                    target = s
+                    targetTime = lt
+                end
+            end
+        end
+    end
+    if not target then return false end
+
+    target.messages = target.messages or {}
+    local startT = finishedSess.startedAt or time()
+    local zLabel = (finishedSess.zone and finishedSess.zone ~= "") and finishedSess.zone or "Azeroth"
+    table.insert(target.messages, {
+        dir = "sys",
+        sysType = "session",
+        text = "Session resumed — " .. zLabel .. " (" .. date("%b %d %H:%M", startT) .. ")",
+        time = startT,
+    })
+    for _, m in ipairs(finishedSess.messages or {}) do
+        table.insert(target.messages, m)
+    end
+    local maxCap = math.max(600, (self.SESSION_MAX_MSGS or 300) * 2)
+    while #target.messages > maxCap do
+        table.remove(target.messages, 1)
+    end
+    target.lastTime = math.max(target.lastTime or 0, finishedSess.lastTime or startT)
+    if finishedSess.inInstance and finishedSess.zone and finishedSess.zone ~= "" then
+        target.zone = finishedSess.zone
+        target.inInstance = true
+    end
+    if (not target.note or target.note == "") and finishedSess.note and finishedSess.note ~= "" then
+        target.note = finishedSess.note
+    end
+    if finishedSess.pinned then target.pinned = true end
+
+    for idx, s in ipairs(list) do
+        if s == finishedSess then
+            table.remove(list, idx)
+            break
+        end
+    end
+    if self.activeSessionId[chanId] == finishedSess.id then
+        self.activeSessionId[chanId] = target.id
+    end
+    return true
+end
+
+function CP:FinalizeActiveSessionsOnLogout()
+    for _, chanId in ipairs({ "party", "raid" }) do
+        local list = self:GetSessionList(chanId)
+        local active = self:GetActiveSession(chanId)
+        if active then
+            active.active = false
+            self.liveGroupRoster[chanId] = nil
+            if not SessionHasChatMessages(active) then
+                for idx, s in ipairs(list) do
+                    if s == active then table.remove(list, idx) break end
+                end
+            else
+                if not self:TryMergeSessionByRoster(chanId, active) then
+                    self:EnforceSessionCap(chanId)
+                end
+            end
+        end
+    end
+end
+
 function CP:SyncGroupSessions()
     if not SocialPulseDB then return end
     local inRaid = (IsInRaid and IsInRaid()) and true or false
@@ -783,6 +922,7 @@ function CP:SyncGroupSessions()
 
         if isNowIn then
             local curMembers = SnapshotGroupMembers(chanId)
+            local curMap = BuildRosterMap(curMembers)
             if not active then
                 sessionSeq = sessionSeq + 1
                 active = {
@@ -799,10 +939,50 @@ function CP:SyncGroupSessions()
                     messages = {},
                 }
                 table.insert(list, 1, active)
+                self.liveGroupRoster[chanId] = curMap
                 if not self.activeSessionId[chanId] then
                     self.activeSessionId[chanId] = active.id
                 end
             else
+                local prevMap = self.liveGroupRoster[chanId]
+                if prevMap then
+                    local joined, left = {}, {}
+                    for low, disp in pairs(curMap) do
+                        if not prevMap[low] then joined[#joined + 1] = disp end
+                    end
+                    for low, disp in pairs(prevMap) do
+                        if not curMap[low] then left[#left + 1] = disp end
+                    end
+                    table.sort(joined)
+                    table.sort(left)
+                    for _, disp in ipairs(joined) do
+                        table.insert(active.messages, {
+                            dir = "sys",
+                            sysType = "roster",
+                            action = "join",
+                            text = disp .. " joined the " .. chanId .. ".",
+                            time = now,
+                            zone = zone,
+                        })
+                    end
+                    for _, disp in ipairs(left) do
+                        table.insert(active.messages, {
+                            dir = "sys",
+                            sysType = "roster",
+                            action = "leave",
+                            text = disp .. " left the " .. chanId .. ".",
+                            time = now,
+                            zone = zone,
+                        })
+                    end
+                    if #joined > 0 or #left > 0 then
+                        while #active.messages > (self.SESSION_MAX_MSGS or 300) do
+                            table.remove(active.messages, 1)
+                        end
+                    end
+                end
+                self.liveGroupRoster[chanId] = curMap
+
                 MergeMembers(active.members, curMembers)
                 if inInst and (not active.inInstance or active.zone ~= zone) then
                     active.zone = zone
@@ -813,7 +993,8 @@ function CP:SyncGroupSessions()
             end
         elseif active then
             active.active = false
-            if not active.messages or #active.messages == 0 then
+            self.liveGroupRoster[chanId] = nil
+            if not SessionHasChatMessages(active) then
                 for idx, s in ipairs(list) do
                     if s == active then
                         table.remove(list, idx)
@@ -824,8 +1005,12 @@ function CP:SyncGroupSessions()
                     self.activeSessionId[chanId] = list[1] and list[1].id or nil
                 end
             else
-                self:EnforceSessionCap(chanId)
+                if not self:TryMergeSessionByRoster(chanId, active) then
+                    self:EnforceSessionCap(chanId)
+                end
             end
+        else
+            self.liveGroupRoster[chanId] = nil
         end
     end
 end
@@ -838,7 +1023,9 @@ function CP:GetFilteredSessions(chanId, query)
         if s then
             local pass = (q == "")
             if not pass then
-                if s.zone and string.find(string.lower(s.zone), q, 1, true) then pass = true end
+                if s.customName and string.find(string.lower(s.customName), q, 1, true) then pass = true end
+                if not pass and s.note and string.find(string.lower(s.note), q, 1, true) then pass = true end
+                if not pass and s.zone and string.find(string.lower(s.zone), q, 1, true) then pass = true end
                 if not pass and type(s.members) == "table" then
                     for _, mn in ipairs(s.members) do
                         if string.find(string.lower(mn), q, 1, true) then pass = true break end
@@ -917,12 +1104,19 @@ end
 function CP:FormatSessionExport(chanId, sid)
     local s = self:GetSessionById(chanId, sid)
     if not s or not s.messages or #s.messages == 0 then return "" end
+    local showJL = (SocialPulseDB == nil) or (SocialPulseDB.showJoinLeave ~= false)
     local lines = {}
     for i = 1, #s.messages do
         local m = s.messages[i]
-        local ts = m.time and date("%Y-%m-%d %H:%M", m.time) or ""
-        local who = (m.dir == "out") and self:L("YOU") or (m.sender or "?")
-        table.insert(lines, string.format("[%s] %s%s: %s", ts, who, self:FormatExportMeta(m), self:StripWoWFormatting(m.text)))
+        if not (m.dir == "sys" and m.sysType == "roster" and not showJL) then
+            local ts = m.time and date("%Y-%m-%d %H:%M", m.time) or ""
+            if m.dir == "sys" then
+                table.insert(lines, string.format("[%s] * %s", ts, self:StripWoWFormatting(m.text)))
+            else
+                local who = (m.dir == "out") and self:L("YOU") or (m.sender or "?")
+                table.insert(lines, string.format("[%s] %s%s: %s", ts, who, self:FormatExportMeta(m), self:StripWoWFormatting(m.text)))
+            end
+        end
     end
     return table.concat(lines, "\n")
 end
@@ -2333,6 +2527,7 @@ pcall(eventFrame.RegisterEvent, eventFrame, "ZONE_CHANGED_NEW_AREA")
 pcall(eventFrame.RegisterEvent, eventFrame, "WHO_LIST_UPDATE")
 eventFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
 eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
+pcall(eventFrame.RegisterEvent, eventFrame, "PLAYER_LOGOUT")
 
 eventFrame:SetScript("OnEvent", function(_, event, ...)
     if event == "ADDON_LOADED" then
@@ -2495,6 +2690,9 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
             CP:RefreshUI()
         end
 
+    elseif event == "PLAYER_LOGOUT" then
+        CP:FinalizeActiveSessionsOnLogout()
+
     elseif event == "WHO_LIST_UPDATE" then
         CP:HandleWhoListUpdate()
 
@@ -2615,19 +2813,33 @@ function CP:LoadDemoHistory()
         }
     end
 
+    local function mkSys(offsetSec, sysType, action, text)
+        return {
+            dir = "sys",
+            sysType = sysType,
+            action = action,
+            text = text,
+            time = now - offsetSec,
+            isDemo = true,
+        }
+    end
+
     local partyList = self:GetSessionList("party")
     local demoParty = {
         {
             id = "demo:party:1", chanId = "party", isDemo = true,
             startedAt = now - 7800, lastTime = now - 6900,
             zone = "The Deadmines", inInstance = true, active = false, pinned = false, unread = 0,
+            note = "Good tank — add Kaelen for Stockades later",
             members = { "Borin", "Kaelen", "Lyra", "Mira" },
             messages = {
                 mkMsg(7800, "in",  "Kaelen", "WARRIOR", 19, "Westfall",      "Everyone ready? Heading down into the mines now.", "L"),
                 mkMsg(7720, "in",  "Mira",   "PRIEST",  18, "Moonbrook",     "Right behind you, grabbing water real quick."),
+                mkSys(7680, "roster", "join", "Lyra joined the party."),
                 mkMsg(7640, "out", me,       nil,       nil,"Westfall",      "Omw, just passing Sentinel Hill."),
                 mkMsg(7380, "in",  "Borin",  "MAGE",    20, "The Deadmines", "Sheep on moon, sap on star for this patrol."),
                 mkMsg(7120, "in",  "Lyra",   "ROGUE",   19, "The Deadmines", "VanCleef down! Grats on the chest drop."),
+                mkSys(7020, "roster", "leave", "Borin left the party."),
                 mkMsg(6900, "out", me,       nil,       nil,"The Deadmines", "Smooth run, thanks all!"),
             },
         },

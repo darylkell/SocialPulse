@@ -12,6 +12,7 @@ local pruneLabel, pruneBtn, pruneMenu
 local opacityLabel, opacitySlider, scaleLabel, scaleSlider
 local chkPlaySound, chkShowToast, chkAutoOpen, chkDefaultPopout, chkPopoutOnReply, chkCombatHide, chkRequests, chkMinimap, chkWidget, chkFriendsOverlay
 local chkAutoInvite, chkAutoInviteFriends, autoInviteKwLabel, autoInviteKwBox
+local chkShowJoinLeave, chkMergeRoster
 local testBtn, clearBtn
 
 local function CloseAllMenus(except)
@@ -140,6 +141,8 @@ function CP:RefreshSettingsUI()
     chkMinimap:SetValue(SocialPulseDB.showMinimap ~= false)
     chkWidget:SetValue(SocialPulseDB.showWidget ~= false)
     if chkFriendsOverlay then chkFriendsOverlay:SetValue(SocialPulseDB.showFriendsOverlay ~= false) end
+    if chkShowJoinLeave then chkShowJoinLeave:SetValue(SocialPulseDB.showJoinLeave ~= false) end
+    if chkMergeRoster then chkMergeRoster:SetValue(SocialPulseDB.mergeSameRosterSessions == true) end
     if chkAutoInvite then chkAutoInvite:SetValue(SocialPulseDB.autoInvite == true) end
     if chkAutoInviteFriends then
         chkAutoInviteFriends:SetValue(SocialPulseDB.autoInviteFriendsOnly ~= false)
@@ -155,7 +158,7 @@ function CP:RefreshSettingsUI()
         autoInviteKwLabel:SetAlpha(SocialPulseDB.autoInvite and 1.0 or 0.55)
     end
 
-    for _, cb in ipairs({ chkPlaySound, chkShowToast, chkAutoOpen, chkDefaultPopout, chkPopoutOnReply, chkCombatHide, chkRequests, chkMinimap, chkWidget, chkFriendsOverlay, chkAutoInvite, chkAutoInviteFriends }) do
+    for _, cb in ipairs({ chkPlaySound, chkShowToast, chkAutoOpen, chkDefaultPopout, chkPopoutOnReply, chkCombatHide, chkRequests, chkMinimap, chkWidget, chkFriendsOverlay, chkAutoInvite, chkAutoInviteFriends, chkShowJoinLeave, chkMergeRoster }) do
         if cb then
             cb.check:SetColorTexture(t.accent[1], t.accent[2], t.accent[3], 0.95)
             cb:SetBackdropColor(t.surface[1], t.surface[2], t.surface[3], 0.95)
@@ -205,6 +208,8 @@ function CP:ApplySettingsLanguage()
     chkMinimap.text:SetText(self:L("OPT_SHOW_MINIMAP"))
     chkWidget.text:SetText(self:L("OPT_SHOW_WIDGET"))
     if chkFriendsOverlay then chkFriendsOverlay.text:SetText("Show Friends Overlay") end
+    if chkShowJoinLeave then chkShowJoinLeave.text:SetText("Show Join/Leave events in Party & Raid history") end
+    if chkMergeRoster then chkMergeRoster.text:SetText("Keep identical party/raid roster in one session") end
     if chkAutoInvite then chkAutoInvite.text:SetText(self:L("OPT_AUTO_INVITE")) end
     if chkAutoInviteFriends then chkAutoInviteFriends.text:SetText(self:L("OPT_AUTO_INVITE_FRIENDS")) end
     if autoInviteKwLabel then autoInviteKwLabel:SetText(self:L("OPT_AUTO_INVITE_KW")) end
@@ -227,7 +232,7 @@ end
 
 function CP:InitSettings()
     local f = CreateFrame("Frame", "SocialPulseSettingsFrame", UIParent, "BackdropTemplate")
-    f:SetSize(386, 584)
+    f:SetSize(386, 632)
     f:SetPoint("CENTER", UIParent, "CENTER", 20, 20)
     f:SetFrameStrata("DIALOG")
     f:SetClampedToScreen(true)
@@ -494,6 +499,15 @@ function CP:InitSettings()
         if SocialPulseDB then
             SocialPulseDB.autoInviteKeywords = selfBox:GetText() or ""
         end
+    end)
+
+    -- Party / Raid Session History Options
+    chkShowJoinLeave = CreateCheckbox(f, 16, -534, function(v)
+        SocialPulseDB.showJoinLeave = v
+        if CP.RefreshUI then CP:RefreshUI() end
+    end)
+    chkMergeRoster = CreateCheckbox(f, 16, -558, function(v)
+        SocialPulseDB.mergeSameRosterSessions = v
     end)
 
     -- Bottom Action Buttons

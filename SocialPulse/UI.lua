@@ -957,42 +957,47 @@ end
 
 local function BuildMessageGroups(messages, startIdx, isChannel, activeQLower)
     local groups = {}
+    local showJL = (SocialPulseDB == nil) or (SocialPulseDB.showJoinLeave ~= false)
     for i = startIdx, #messages do
         local m = messages[i]
-        local plainMsg = CP:StripWoWFormatting(m.text or "")
-        local isMatch = (activeQLower ~= "") and (
-            string.find(string.lower(plainMsg), activeQLower, 1, true) ~= nil
-            or (m.sender and string.find(string.lower(m.sender), activeQLower, 1, true) ~= nil)
-        )
-        if not (isChannel and activeQLower ~= "" and not isMatch) then
-            local dayLabel = FormatDayLabel(m.time)
-            local prev = groups[#groups]
-            local canGroup = false
-            if prev and prev.dayLabel == dayLabel and prev.dir == m.dir and prev.tag == m.tag and #prev.items < 8 then
-                local sameSender = (not isChannel) or (prev.sender == m.sender and prev.fullSender == m.fullSender)
-                local dt = math.abs((m.time or 0) - (prev.lastTime or 0))
-                if sameSender and dt <= 180 then
-                    canGroup = true
+        if not (m.dir == "sys" and m.sysType == "roster" and not showJL) then
+            local plainMsg = CP:StripWoWFormatting(m.text or "")
+            local isMatch = (activeQLower ~= "") and (
+                string.find(string.lower(plainMsg), activeQLower, 1, true) ~= nil
+                or (m.sender and string.find(string.lower(m.sender), activeQLower, 1, true) ~= nil)
+            )
+            if not (isChannel and activeQLower ~= "" and not isMatch) then
+                local dayLabel = FormatDayLabel(m.time)
+                local prev = groups[#groups]
+                local canGroup = false
+                if prev and prev.dir ~= "sys" and m.dir ~= "sys" and prev.dayLabel == dayLabel and prev.dir == m.dir and prev.tag == m.tag and #prev.items < 8 then
+                    local sameSender = (not isChannel) or (prev.sender == m.sender and prev.fullSender == m.fullSender)
+                    local dt = math.abs((m.time or 0) - (prev.lastTime or 0))
+                    if sameSender and dt <= 180 then
+                        canGroup = true
+                    end
                 end
-            end
-            if canGroup then
-                table.insert(prev.items, m)
-                prev.lastTime = m.time or prev.lastTime
-                if isMatch then prev.isSearchMatch = true end
-            else
-                table.insert(groups, {
-                    dayLabel = dayLabel,
-                    dir = m.dir,
-                    sender = m.sender,
-                    fullSender = m.fullSender,
-                    classFile = m.classFile,
-                    level = m.level,
-                    tag = m.tag,
-                    firstTime = m.time,
-                    lastTime = m.time,
-                    isSearchMatch = isMatch,
-                    items = { m },
-                })
+                if canGroup then
+                    table.insert(prev.items, m)
+                    prev.lastTime = m.time or prev.lastTime
+                    if isMatch then prev.isSearchMatch = true end
+                else
+                    table.insert(groups, {
+                        dayLabel = dayLabel,
+                        dir = m.dir,
+                        sysType = m.sysType,
+                        action = m.action,
+                        sender = m.sender,
+                        fullSender = m.fullSender,
+                        classFile = m.classFile,
+                        level = m.level,
+                        tag = m.tag,
+                        firstTime = m.time,
+                        lastTime = m.time,
+                        isSearchMatch = isMatch,
+                        items = { m },
+                    })
+                end
             end
         end
     end
@@ -1000,6 +1005,23 @@ local function BuildMessageGroups(messages, startIdx, isChannel, activeQLower)
 end
 
 local function FormatCompactFeedGroup(g, conv, isChannel, activeQ, theme)
+    if g.dir == "sys" then
+        local m = g.items and g.items[1]
+        local raw = (m and m.text) or ""
+        local curHM = (m and m.time) and date("%H:%M", m.time) or ""
+        local ts = curHM ~= "" and ("|cff64748B" .. curHM .. "|r  ") or ""
+        if g.sysType == "session" then
+            return "|cff38BDF8—  " .. raw .. "  —|r", raw, ""
+        end
+        local badge = "|cff64748B•|r "
+        if g.action == "join" then
+            badge = "|cff4ADE80+|r "
+        elseif g.action == "leave" then
+            badge = "|cffF87171-|r "
+        end
+        return ts .. badge .. "|cff94A3B8" .. raw .. "|r", raw, ""
+    end
+
     local isOut = (g.dir == "out")
     local groupClass = g.classFile or ((not isChannel and not isOut and conv) and conv.classFile) or nil
     local nameHex = isOut and (theme.accentHex or "EED082") or CP:GetClassHex(groupClass)
@@ -1167,7 +1189,7 @@ local function RenderMessages(conv, isChannel, emptyOverride)
         end
 
         -- Clickable sender overlay (Channels: Left-Click whisper, Right-Click menu; Whispers: Right-Click menu)
-        if not isOut then
+        if not isOut and g.dir ~= "sys" then
             local targetWho = isChannel and (g.fullSender or g.sender) or (conv and not conv.isBNet and not conv.isTest and conv.name or nil)
             local targetLbl = isChannel and (g.sender or g.fullSender) or (conv and (conv.shortName or conv.name) or nil)
             if targetWho then
@@ -1322,7 +1344,7 @@ function CP:RefreshUI()
                 local prefix = ""
                 if sess.pinned then prefix = "|cffFFD700[*]|r " end
                 if sess.active then prefix = prefix .. "|cff22C55E[LIVE]|r " end
-                row.name:SetText(prefix .. "|cff" .. (meta and meta.hex or "AAAAFF") .. (sess.zone or "Session") .. "|r")
+                row.name:SetText(prefix .. "|cff" .. (meta and meta.hex or "AAAAFF") .. self:GetSessionDisplayTitle(sess) .. "|r")
 
                 local memTxt = (type(sess.members) == "table" and #sess.members > 0) and table.concat(sess.members, ", ") or ""
                 local cntTxt = tostring(#(sess.messages or {})) .. " msg" .. ((#(sess.messages or {}) == 1) and "" or "s")
@@ -1355,50 +1377,89 @@ function CP:RefreshUI()
         end
 
         ui.headerBar:Show()
-        ui.headerBar:SetHeight(48)
         ui.headerAvatar:Hide()
-        ui.headerNote:Hide()
         ui.requestBar:Hide()
 
         ui.btnInvite:Hide()
         ui.btnWho:Hide()
         if ui.btnTrade then ui.btnTrade:Hide() end
         ui.btnMute:Hide()
-        ui.btnNote:Hide()
         if ui.btnPopout then ui.btnPopout:Hide() end
         if ui.headerClickBtn then ui.headerClickBtn:Hide() end
         ui.btnCopyLog:Show()
         ui.btnClear:Show()
 
         if activeSess then
+            if ui.btnRename then
+                ui.btnRename:Show()
+                ui.btnRename:ClearAllPoints()
+                ui.btnRename:SetPoint("BOTTOMLEFT", ui.headerBar, "BOTTOMLEFT", 8, 7)
+            end
+            ui.btnNote:Show()
+            ui.btnNote:ClearAllPoints()
+            ui.btnNote:SetWidth(44)
+            ui.btnNote:SetPoint("LEFT", ui.btnRename, "RIGHT", 5, 0)
+
             ui.btnPin:Show()
             ui.btnPin:ClearAllPoints()
-            ui.btnPin:SetWidth(46)
-            ui.btnPin:SetPoint("RIGHT", ui.btnCopyLog, "LEFT", -4, 0)
+            ui.btnPin:SetWidth(48)
+            ui.btnPin:SetPoint("LEFT", ui.btnNote, "RIGHT", 5, 0)
             ui.btnPin:SetText(activeSess.pinned and self:L("UNPIN") or self:L("PIN"))
+
+            if ui.btnJoinLeave then
+                local jlOn = (SocialPulseDB == nil) or (SocialPulseDB.showJoinLeave ~= false)
+                ui.btnJoinLeave:Show()
+                ui.btnJoinLeave:ClearAllPoints()
+                ui.btnJoinLeave:SetPoint("LEFT", ui.btnPin, "RIGHT", 5, 0)
+                ui.btnJoinLeave._cpActive = jlOn
+                ui.btnJoinLeave:SetAlpha(jlOn and 1.0 or 0.55)
+                self:StyleButton(ui.btnJoinLeave, false)
+            end
         else
+            if ui.btnRename then ui.btnRename:Hide() end
+            ui.btnNote:Hide()
             ui.btnPin:Hide()
+            if ui.btnJoinLeave then ui.btnJoinLeave:Hide() end
         end
 
         ui.headerName:ClearAllPoints()
         ui.headerName:SetPoint("TOPLEFT", ui.headerBar, "TOPLEFT", 12, -8)
-        ui.headerName:SetPoint("TOPRIGHT", ui.headerBar, "TOPRIGHT", -178, -8)
+        ui.headerName:SetPoint("TOPRIGHT", ui.headerBar, "TOPRIGHT", -124, -8)
         ui.headerMeta:ClearAllPoints()
         ui.headerMeta:SetPoint("TOPLEFT", ui.headerName, "BOTTOMLEFT", 0, -2)
-        ui.headerMeta:SetPoint("TOPRIGHT", ui.headerBar, "TOPRIGHT", -178, -24)
+        ui.headerMeta:SetPoint("TOPRIGHT", ui.headerBar, "TOPRIGHT", -124, -24)
 
         if activeSess then
             local liveTag = activeSess.active and "  |cff22C55E[LIVE]|r" or ""
             local dtStr = activeSess.startedAt and date("%b %d %H:%M", activeSess.startedAt) or ""
-            ui.headerName:SetText("|cff" .. (meta and meta.hex or "AAAAFF") .. (activeSess.zone or "Session") .. "|r" .. liveTag)
+            local sessTitle = self:GetSessionDisplayTitle(activeSess)
+            ui.headerName:SetText("|cff" .. (meta and meta.hex or "AAAAFF") .. sessTitle .. "|r" .. liveTag)
             local mParts = {}
             if dtStr ~= "" then mParts[#mParts + 1] = dtStr end
+            if activeSess.customName and activeSess.customName ~= "" and activeSess.zone and activeSess.zone ~= "" and activeSess.zone ~= activeSess.customName then
+                mParts[#mParts + 1] = activeSess.zone
+            end
             if type(activeSess.members) == "table" and #activeSess.members > 0 then
                 mParts[#mParts + 1] = table.concat(activeSess.members, ", ")
             end
             mParts[#mParts + 1] = tostring(#(activeSess.messages or {})) .. " msgs"
             ui.headerMeta:SetText("|cff94A3B8" .. table.concat(mParts, "  •  ") .. "|r")
+
+            if activeSess.note and activeSess.note ~= "" then
+                ui.headerBar:SetHeight(80)
+                ui.headerNote:ClearAllPoints()
+                ui.headerNote:SetPoint("TOPLEFT", ui.headerMeta, "BOTTOMLEFT", 0, -2)
+                ui.headerNote:SetPoint("TOPRIGHT", ui.headerBar, "TOPRIGHT", -10, -36)
+                ui.headerNote:SetJustifyH("LEFT")
+                ui.headerNote:SetText("|cffFFD700" .. self:L("NOTE") .. ":|r " .. activeSess.note)
+                ui.headerNote:Show()
+            else
+                ui.headerBar:SetHeight(66)
+                ui.headerNote:Hide()
+            end
         else
+            ui.headerBar:SetHeight(48)
+            ui.headerNote:Hide()
             ui.headerName:SetText("|cff" .. (meta and meta.hex or "AAAAFF") .. (meta and self:L(meta.lkey) or chanId) .. "|r")
             ui.headerMeta:SetText(self:GetChannelStatusText(chanId))
         end
@@ -1478,6 +1539,8 @@ function CP:RefreshUI()
         ui.btnPin:Hide()
         ui.btnMute:Hide()
         ui.btnNote:Hide()
+        if ui.btnRename then ui.btnRename:Hide() end
+        if ui.btnJoinLeave then ui.btnJoinLeave:Hide() end
         if ui.btnPopout then ui.btnPopout:Hide() end
         if ui.headerClickBtn then ui.headerClickBtn:Hide() end
         ui.btnCopyLog:Show()
@@ -1569,9 +1632,17 @@ function CP:RefreshUI()
     ui.btnInvite:Show()
     ui.btnWho:Show()
     if ui.btnTrade then ui.btnTrade:Show() end
+    if ui.btnRename then ui.btnRename:Hide() end
+    if ui.btnJoinLeave then ui.btnJoinLeave:Hide() end
     ui.btnPin:Show()
+    ui.btnPin:ClearAllPoints()
+    ui.btnPin:SetWidth(52)
+    ui.btnPin:SetPoint("LEFT", ui.btnTrade, "RIGHT", 5, 0)
     ui.btnMute:Show()
     ui.btnNote:Show()
+    ui.btnNote:ClearAllPoints()
+    ui.btnNote:SetWidth(42)
+    ui.btnNote:SetPoint("LEFT", ui.btnMute, "RIGHT", 5, 0)
     if ui.btnPopout then ui.btnPopout:Show() end
     if ui.headerClickBtn then ui.headerClickBtn:Show() end
     ui.btnCopyLog:Show()
@@ -2513,6 +2584,15 @@ function CP:InitUI()
     )
 
     ui.btnNote = self:CreateModernBtn(ui.headerBar, 42, 19, self:L("NOTE"), function()
+        if CP.activeChannel == "party" or CP.activeChannel == "raid" then
+            local sid = CP.activeSessionId and CP.activeSessionId[CP.activeChannel]
+            local sess = sid and CP:GetSessionById(CP.activeChannel, sid)
+            if not sess then return end
+            CP:ShowPrompt("Note for " .. CP:GetSessionDisplayTitle(sess) .. ":", sess.note or "", CP:L("SAVE"), function(val)
+                CP:SetSessionNote(CP.activeChannel, sid, val)
+            end)
+            return
+        end
         local conv = CP.activeKey and SocialPulseDB.conversations[CP.activeKey]
         if not conv then return end
         CP:ShowPrompt(string.format(CP:L("NOTE_PROMPT"), conv.shortName), conv.note or "", CP:L("SAVE"), function(val)
@@ -2521,7 +2601,35 @@ function CP:InitUI()
         end)
     end)
     ui.btnNote:SetPoint("LEFT", ui.btnMute, "RIGHT", 5, 0)
-    AttachBtnTip(ui.btnNote, "Player Note", "Add or edit a personal note displayed in this conversation's header.")
+    AttachBtnTip(ui.btnNote,
+        function()
+            return (CP.activeChannel == "party" or CP.activeChannel == "raid") and "Session Note" or "Player Note"
+        end,
+        "Add or edit a personal note displayed in this conversation's header (searchable in the sidebar)."
+    )
+
+    ui.btnRename = self:CreateModernBtn(ui.headerBar, 54, 19, "Rename", function()
+        if CP.activeChannel ~= "party" and CP.activeChannel ~= "raid" then return end
+        local sid = CP.activeSessionId and CP.activeSessionId[CP.activeChannel]
+        local sess = sid and CP:GetSessionById(CP.activeChannel, sid)
+        if not sess then return end
+        CP:ShowPrompt("Rename session (leave blank to reset to zone):", sess.customName or "", CP:L("SAVE"), function(val)
+            CP:RenameSession(CP.activeChannel, sid, val)
+        end)
+    end)
+    ui.btnRename:SetPoint("BOTTOMLEFT", ui.headerBar, "BOTTOMLEFT", 8, 7)
+    AttachBtnTip(ui.btnRename, "Rename Session", "Set a custom title for this party/raid session (leave empty to revert to the zone name).")
+    ui.btnRename:Hide()
+
+    ui.btnJoinLeave = self:CreateModernBtn(ui.headerBar, 68, 19, "Join/Leave", function()
+        if not SocialPulseDB then return end
+        SocialPulseDB.showJoinLeave = not (SocialPulseDB.showJoinLeave ~= false)
+        CP:RefreshUI()
+        if CP.RefreshSettingsUI then CP:RefreshSettingsUI() end
+    end)
+    ui.btnJoinLeave:SetPoint("LEFT", ui.btnPin, "RIGHT", 5, 0)
+    AttachBtnTip(ui.btnJoinLeave, "Join / Leave Events", "Show or hide member joined/left notices inside Party and Raid session history.")
+    ui.btnJoinLeave:Hide()
 
     -- Row 1 Top-Right utility buttons (Pop-out | Copy | Clear)
     ui.btnClear = self:CreateModernBtn(ui.headerBar, 56, 19, self:L("CLEAR_CHAT"), function()
@@ -2549,7 +2657,7 @@ function CP:InitUI()
             local sess = sid and CP:GetSessionById(CP.activeChannel, sid)
             if not sess then return end
             local log = CP:FormatSessionExport(CP.activeChannel, sid)
-            CP:ShowCopyPopup(log, CP:L("EXPORT_TITLE") .. " (" .. (sess.zone or CP.activeChannel) .. ")", true)
+            CP:ShowCopyPopup(log, CP:L("EXPORT_TITLE") .. " (" .. CP:GetSessionDisplayTitle(sess) .. ")", true)
         else
             local meta = CP.CHANNEL_META[CP.activeChannel]
             local log = CP:FormatChannelExport(CP.activeChannel)
