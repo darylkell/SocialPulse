@@ -109,11 +109,13 @@ local function SyncConversationFromEntry(conv, e)
     local newClass = e.inGame and e.classFile or (conv.isBNet and nil or conv.classFile)
     local newLevel = e.inGame and e.level or (conv.isBNet and nil or conv.level)
     local newZone = e.inGame and e.zone or (e.online and e.presence or nil)
-    local changed = (conv.online ~= newOnline) or (conv.classFile ~= newClass) or (conv.level ~= newLevel) or (conv.zone ~= newZone)
+    local newChar = (e.inGame and conv.isBNet) and e.charName or nil
+    local changed = (conv.online ~= newOnline) or (conv.classFile ~= newClass) or (conv.level ~= newLevel) or (conv.zone ~= newZone) or (conv.charName ~= newChar)
     conv.online = newOnline
     conv.classFile = newClass
     conv.level = newLevel
     conv.zone = newZone
+    conv.charName = newChar
     return changed
 end
 
@@ -804,8 +806,10 @@ local function ScanFriends()
 
     entries = list
 
-    if anyConvChanged then
+    if anyConvChanged or (CP.mainFrame and CP.mainFrame:IsShown()) then
         if CP.RefreshUI then CP:RefreshUI() end
+    end
+    if anyConvChanged then
         if CP.RefreshPopouts then CP:RefreshPopouts() end
     end
     if bc.frame and bc.frame:IsShown() and bc.render then
@@ -827,6 +831,27 @@ local function FindBNetEntryForConv(conv)
         end
     end
     return nil
+end
+
+function CP:GetConversationOfflineDuration(conv)
+    if not conv or conv.online ~= false then return nil end
+    local db = GetDB()
+    local match = nil
+    if conv.isBNet then
+        match = FindBNetEntryForConv(conv)
+    else
+        local shortLow = conv.name and string.lower(self:StripRealm(conv.name)) or nil
+        if shortLow then
+            for _, e in ipairs(entries) do
+                if (not e.isBNet) and e.shortLower == shortLow then
+                    match = e
+                    break
+                end
+            end
+        end
+    end
+    if not match then return nil end
+    return FormatDuration(GetStatusDurationSec(db, match))
 end
 
 local BC_ROWS = 8

@@ -1443,6 +1443,9 @@ function CP:RefreshUI()
         local metaParts = {}
         table.insert(metaParts, activeConv.isBNet and ("|cff00B4FF" .. self:L("BNET_TAG") .. "|r") or self:L("WHISPER_TAG"))
         if not (activeConv.isBNet and activeConv.online == false) then
+            if activeConv.isBNet and activeConv.charName and activeConv.charName ~= "" then
+                table.insert(metaParts, activeConv.charName)
+            end
             if activeConv.level and activeConv.level > 0 then
                 table.insert(metaParts, "Lv " .. tostring(activeConv.level))
             end
@@ -1453,7 +1456,9 @@ function CP:RefreshUI()
         if activeConv.online == true then
             table.insert(metaParts, "|cff22C55E" .. self:L("ONLINE") .. "|r")
         elseif activeConv.online == false then
-            table.insert(metaParts, "|cff94A3B8" .. self:L("OFFLINE") .. "|r")
+            local offDur = self.GetConversationOfflineDuration and self:GetConversationOfflineDuration(activeConv) or nil
+            local offTxt = offDur and (self:L("OFFLINE") .. " (" .. offDur .. ")") or self:L("OFFLINE")
+            table.insert(metaParts, "|cff94A3B8" .. offTxt .. "|r")
         end
         ui.headerMeta:SetText(table.concat(metaParts, "  •  "))
 
@@ -2759,13 +2764,16 @@ local function RenderPopoutMessages(pf)
 
     local metaParts = {}
     if not (conv.isBNet and conv.online == false) then
+        if conv.isBNet and conv.charName and conv.charName ~= "" then table.insert(metaParts, conv.charName) end
         if conv.level and conv.level > 0 then table.insert(metaParts, "Lv " .. tostring(conv.level)) end
         if conv.zone and conv.zone ~= "" then table.insert(metaParts, conv.zone) end
     end
     if conv.online == true then
         table.insert(metaParts, "|cff22C55E" .. CP:L("ONLINE") .. "|r")
     elseif conv.online == false then
-        table.insert(metaParts, "|cff94A3B8" .. CP:L("OFFLINE") .. "|r")
+        local offDur = CP.GetConversationOfflineDuration and CP:GetConversationOfflineDuration(conv) or nil
+        local offTxt = offDur and (CP:L("OFFLINE") .. " (" .. offDur .. ")") or CP:L("OFFLINE")
+        table.insert(metaParts, "|cff94A3B8" .. offTxt .. "|r")
     end
     if conv.note and conv.note ~= "" then
         table.insert(metaParts, "|cffFFD700" .. conv.note .. "|r")
