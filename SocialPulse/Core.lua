@@ -346,20 +346,56 @@ function CP:LookupPlayerMeta(name)
         end
     end
 
-    -- Check Party / Raid
+    -- Check Party / Raid (GetRaidRosterInfo works across zones even when UnitLevel returns 0)
     if IsInGroup and IsInGroup() then
-        local prefix = (IsInRaid and IsInRaid()) and "raid" or "party"
         local count = (GetNumGroupMembers and GetNumGroupMembers()) or 0
-        for i = 1, count do
+        if GetRaidRosterInfo and count > 0 then
+            for i = 1, count do
+                local okR, rName, _, _, rLevel, _, rClassFile, rZone, rOnline = pcall(GetRaidRosterInfo, i)
+                if okR and rName and not IsSecret(rName) and string.lower(self:StripRealm(rName)) == shortTarget then
+                    meta.isGroup = true
+                    if meta.online == nil and rOnline ~= nil then meta.online = rOnline and true or false end
+                    if rClassFile and not IsSecret(rClassFile) and rClassFile ~= "" then meta.classFile = meta.classFile or rClassFile end
+                    if rLevel and not IsSecret(rLevel) and rLevel > 0 then meta.level = meta.level or rLevel end
+                    if rZone and not IsSecret(rZone) and rZone ~= "" then meta.zone = meta.zone or rZone end
+                    break
+                end
+            end
+        end
+        local prefix = (IsInRaid and IsInRaid()) and "raid" or "party"
+        local limit = (prefix == "raid") and count or 4
+        for i = 1, limit do
             local unit = prefix .. i
             if UnitExists and UnitExists(unit) then
                 local uName = UnitName(unit)
-                if uName and string.lower(self:StripRealm(uName)) == shortTarget then
+                if uName and not IsSecret(uName) and string.lower(self:StripRealm(uName)) == shortTarget then
                     meta.isGroup = true
                     meta.online = UnitIsConnected and UnitIsConnected(unit)
                     local _, cf = UnitClass(unit)
                     meta.classFile = meta.classFile or cf
-                    meta.level = meta.level or (UnitLevel and UnitLevel(unit))
+                    local lv = UnitLevel and UnitLevel(unit)
+                    if lv and lv > 0 then meta.level = meta.level or lv end
+                    break
+                end
+            end
+        end
+    end
+
+    -- Check nearby live units (target / mouseover / focus) for strangers in range
+    if not meta.level or not meta.classFile or not meta.zone then
+        for _, unit in ipairs({ "target", "mouseover", "focus" }) do
+            if UnitExists and UnitExists(unit) and UnitIsPlayer and UnitIsPlayer(unit) then
+                local uName = UnitName and UnitName(unit)
+                if uName and not IsSecret(uName) and string.lower(self:StripRealm(uName)) == shortTarget then
+                    if meta.online == nil then meta.online = true end
+                    if UnitClass then
+                        local _, cf = UnitClass(unit)
+                        if cf and cf ~= "" then meta.classFile = meta.classFile or cf end
+                    end
+                    local lv = UnitLevel and UnitLevel(unit)
+                    if lv and lv > 0 then meta.level = meta.level or lv end
+                    local curZ = (GetRealZoneText and GetRealZoneText()) or (GetZoneText and GetZoneText())
+                    if curZ and not IsSecret(curZ) and curZ ~= "" then meta.zone = meta.zone or curZ end
                     break
                 end
             end
@@ -1680,12 +1716,31 @@ function CP:HandleWhoListUpdate()
 
     if matched and SocialPulseDB and SocialPulseDB.conversations then
         local tLow = string.lower(matched.name or "")
+        local nowTs = time()
         for _, conv in pairs(SocialPulseDB.conversations) do
             if conv and (not conv.isBNet) and conv.name and string.lower(self:StripRealm(conv.name)) == tLow then
                 if matched.level and matched.level > 0 then conv.level = matched.level end
                 if matched.classFile then conv.classFile = matched.classFile end
                 if matched.zone and matched.zone ~= "" then conv.zone = matched.zone end
                 conv.online = true
+                -- Backfill recent incoming messages (last 15 min) that arrived before /who resolved
+                if type(conv.messages) == "table" then
+                    for i = #conv.messages, 1, -1 do
+                        local m = conv.messages[i]
+                        if m and m.dir == "in" then
+                            if (nowTs - (m.time or 0)) > 900 then break end
+                            if (not m.level or m.level <= 0) and matched.level and matched.level > 0 then
+                                m.level = matched.level
+                            end
+                            if (not m.classFile or m.classFile == "") and matched.classFile then
+                                m.classFile = matched.classFile
+                            end
+                            if (not m.zone or m.zone == "") and matched.zone and matched.zone ~= "" then
+                                m.zone = matched.zone
+                            end
+                        end
+                    end
+                end
             end
         end
         if self.RefreshUI then self:RefreshUI() end
