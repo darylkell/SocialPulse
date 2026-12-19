@@ -6,6 +6,7 @@ CP.lastIncomingKey = nil
 CP.activeTab = "all" -- all | unread | pinned | friends | requests
 CP.activeChannel = "whisper" -- whisper | guild | party | raid
 CP.activeSessionId = { party = nil, raid = nil }
+CP.activeGuildKey = nil
 CP.SESSION_MAX_COUNT = 40
 CP.SESSION_MAX_MSGS = 300
 CP.searchQuery = ""
@@ -153,10 +154,12 @@ local DEFAULTS = {
     msgClassStyle = "icon",
     showJoinLeave = true,
     mergeSameRosterSessions = false,
+    sessionCharScope = "char",
     minimapAngle = 232,
     conversations = {},
     channels = {},
     sessions = {},
+    guildHistories = {},
 }
 
 function CP:Print(msg)
@@ -611,16 +614,175 @@ function CP:IsChannelAvailable(chanId)
     return false
 end
 
-function CP:GetChannelStatusText(chanId)
-    local ch = self.channels and self.channels[chanId]
-    local savedCount = (ch and ch.messages) and #ch.messages or 0
-    local savedSuffix = (savedCount > 0) and ("  •  |cff94A3B8" .. tostring(savedCount) .. " saved|r") or ""
+-- Character & Guild scoping helpers
+function CP:GetPlayerIdentity()
+    local name = (UnitName and UnitName("player")) or "Player"
+    if IsSecret(name) or name == "" then name = "Player" end
+    local shortName = self:StripRealm(name)
+    local realm = (GetNormalizedRealmName and GetNormalizedRealmName()) or (GetRealmName and GetRealmName()) or ""
+    if IsSecret(realm) then realm = "" end
+    realm = tostring(realm or ""):gsub("%s+", "")
+    local charKey = (realm ~= "") and (shortName .. "-" .. realm) or shortName
+    local charClass = nil
+    if UnitClass then
+        local _, eng = UnitClass("player")
+        charClass = eng
+    end
+    return charKey, shortName, charClass, realm
+end
 
+function CP:GetCurrentGuildKey()
+    if not (IsInGuild and IsInGuild()) then return nil, nil, nil end
+    local gName = GetGuildInfo and GetGuildInfo("player")
+    if not gName or IsSecret(gName) or gName == "" then return nil, nil, nil end
+    local realm = (GetNormalizedRealmName and GetNormalizedRealmName()) or (GetRealmName and GetRealmName()) or ""
+    if IsSecret(realm) then realm = "" end
+    realm = tostring(realm or ""):gsub("%s+", "")
+    local gKey = (realm ~= "") and (gName .. "-" .. realm) or gName
+    return gKey, gName, realm
+end
+
+function CP:EnsureGuildBucket(guildKey, guildName, realm)
+    if not SocialPulseDB then return nil end
+    if type(SocialPulseDB.guildHistories) ~= "table" then SocialPulseDB.guildHistories = {} end
+    if not guildKey or guildKey == "" then return nil end
+    local b = SocialPulseDB.guildHistories[guildKey]
+    if not b then
+        b = {
+            id = "guild",
+            guildKey = guildKey,
+            guildName = guildName or guildKey,
+            realm = realm or "",
+            messages = {},
+            unread = 0,
+            draft = "",
+            lastTime = 0,
+        }
+        SocialPulseDB.guildHistories[guildKey] = b
+    else
+        b.id = "guild"
+        b.guildKey = guildKey
+        if guildName and guildName ~= "" then b.guildName = guildName end
+        if realm and realm ~= "" then b.realm = realm end
+        if type(b.messages) ~= "table" then b.messages = {} end
+        if b.unread == nil then b.unread = 0 end
+        if b.draft == nil then b.draft = "" end
+    end
+    return b
+end
+
+function CP:MigrateLegacyGuildHistory()
+    if not SocialPulseDB then return end
+    local legacy = SocialPulseDB.channels and SocialPulseDB.channels.guild and SocialPulseDB.channels.guild.messages
+    if not (legacy and #legacy > 0) then return end
+    local gKey, gName, gRealm = self:GetCurrentGuildKey()
+    if not gKey then return end
+    local bucket = self:EnsureGuildBucket(gKey, gName, gRealm)
+    if not bucket then return end
+    for i = 1, #legacy do
+        table.insert(bucket.messages, legacy[i])
+    end
+    while #bucket.messages > 500 do
+        table.remove(bucket.messages, 1)
+    end
+    local lastM = bucket.messages[#bucket.messages]
+    bucket.lastTime = math.max(bucket.lastTime or 0, (lastM and lastM.time) or time())
+    SocialPulseDB.channels.guild.messages = {}
+end
+
+function CP:GetGuildHistoryList()
+    if not SocialPulseDB then return {} end
+    if type(SocialPulseDB.guildHistories) ~= "table" then SocialPulseDB.guildHistories = {} end
+    local curKey, curName, curRealm = self:GetCurrentGuildKey()
+    if curKey then
+        self:EnsureGuildBucket(curKey, curName, curRealm)
+    end
+    local out = {}
+    for k, b in pairs(SocialPulseDB.guildHistories) do
+        if b and ((k == curKey) or (b.messages and #b.messages > 0)) then
+            out[#out + 1] = b
+        end
+    end
+    table.sort(out, function(a, b)
+        local aCur = (curKey ~= nil and a.guildKey == curKey)
+        local bCur = (curKey ~= nil and b.guildKey == curKey)
+        if aCur ~= bCur then return aCur end
+        return (a.lastTime or 0) > (b.lastTime or 0)
+    end)
+    return out
+end
+
+function CP:GetActiveGuildBucket()
+    if not SocialPulseDB then return self.channels and self.channels.guild end
+    self:MigrateLegacyGuildHistory()
+    if type(SocialPulseDB.guildHistories) ~= "table" then SocialPulseDB.guildHistories = {} end
+    local curKey, curName, curRealm = self:GetCurrentGuildKey()
+    if self.activeGuildKey and SocialPulseDB.guildHistories[self.activeGuildKey] then
+        local b = SocialPulseDB.guildHistories[self.activeGuildKey]
+        if (b.guildKey == curKey) or (b.messages and #b.messages > 0) then
+            return b
+        end
+    end
+    if curKey then
+        self.activeGuildKey = curKey
+        return self:EnsureGuildBucket(curKey, curName, curRealm)
+    end
+    local list = self:GetGuildHistoryList()
+    if list[1] then
+        self.activeGuildKey = list[1].guildKey
+        return list[1]
+    end
+    return self.channels and self.channels.guild
+end
+
+function CP:SelectGuildHistory(guildKey)
+    if not guildKey then return end
+    self.activeGuildKey = guildKey
+    local b = SocialPulseDB and SocialPulseDB.guildHistories and SocialPulseDB.guildHistories[guildKey]
+    if b then b.unread = 0 end
+    if self.channels and self.channels.guild then
+        local sum = 0
+        for _, gb in pairs((SocialPulseDB and SocialPulseDB.guildHistories) or {}) do
+            sum = sum + (gb and gb.unread or 0)
+        end
+        self.channels.guild.unread = sum
+    end
+    if self.RefreshUI then self:RefreshUI() end
+end
+
+function CP:CycleGuildHistory()
+    local list = self:GetGuildHistoryList()
+    if #list <= 1 then return end
+    local cur = self:GetActiveGuildBucket()
+    local curKey = cur and cur.guildKey
+    local nextIdx = 1
+    for i, b in ipairs(list) do
+        if b.guildKey == curKey then
+            nextIdx = (i % #list) + 1
+            break
+        end
+    end
+    self:SelectGuildHistory(list[nextIdx].guildKey)
+end
+
+function CP:GetChannelStatusText(chanId, guildBucket)
     if chanId == "guild" then
+        local b = guildBucket or self:GetActiveGuildBucket()
+        local savedCount = (b and b.messages) and #b.messages or 0
+        local savedSuffix = (savedCount > 0) and ("  •  |cff94A3B8" .. tostring(savedCount) .. " saved|r") or ""
+        local curKey, curName = self:GetCurrentGuildKey()
+        local isCurrent = (curKey ~= nil and b and b.guildKey == curKey)
+
         if not self:IsChannelAvailable("guild") then
+            if b and b.guildName and b.guildName ~= "" then
+                return "<" .. b.guildName .. ">  •  |cff94A3B8Archived guild|r" .. savedSuffix
+            end
             return "|cff94A3B8" .. self:L("NOT_IN_GUILD") .. "|r" .. savedSuffix
         end
-        local gName = GetGuildInfo and GetGuildInfo("player")
+        if b and b.guildKey and not isCurrent then
+            return "<" .. (b.guildName or b.guildKey) .. ">  •  |cff94A3B8Other guild archive|r" .. savedSuffix
+        end
+        local gName = curName or (GetGuildInfo and GetGuildInfo("player"))
         local onlineCount = 0
         if GetNumGuildMembers then
             local _, online = GetNumGuildMembers()
@@ -632,7 +794,12 @@ function CP:GetChannelStatusText(chanId)
             table.insert(parts, "|cff22C55E" .. tostring(onlineCount) .. " " .. self:L("ONLINE") .. "|r")
         end
         return ((#parts > 0) and table.concat(parts, "  •  ") or self:L("CHAN_GUILD")) .. savedSuffix
-    elseif chanId == "party" then
+    end
+
+    local ch = self.channels and self.channels[chanId]
+    local savedCount = (ch and ch.messages) and #ch.messages or 0
+    local savedSuffix = (savedCount > 0) and ("  •  |cff94A3B8" .. tostring(savedCount) .. " saved|r") or ""
+    if chanId == "party" then
         if not self:IsChannelAvailable("party") then
             return "|cff94A3B8" .. self:L("NOT_IN_PARTY") .. "|r" .. savedSuffix
         end
@@ -651,7 +818,11 @@ end
 function CP:SelectChannel(chanId)
     if not self.CHANNEL_META[chanId] then return end
     self.activeChannel = chanId
-    if chanId ~= "whisper" and self.channels[chanId] then
+    if chanId == "guild" then
+        local b = self:GetActiveGuildBucket()
+        if b then b.unread = 0 end
+        if self.channels.guild then self.channels.guild.unread = 0 end
+    elseif chanId ~= "whisper" and self.channels[chanId] then
         self.channels[chanId].unread = 0
     end
     if chanId == "party" or chanId == "raid" then
@@ -839,7 +1010,8 @@ function CP:TryMergeSessionByRoster(chanId, finishedSess)
     local target, targetTime = nil, -1
     for _, s in ipairs(list) do
         if s and s ~= finishedSess and not s.active and not s.isDemo then
-            if RosterSignature(s.members) == sig then
+            local sameChar = (not s.charKey) or (not finishedSess.charKey) or (s.charKey == finishedSess.charKey)
+            if sameChar and RosterSignature(s.members) == sig then
                 local lt = tonumber(s.lastTime or s.startedAt) or 0
                 if lt > targetTime then
                     target = s
@@ -924,10 +1096,14 @@ function CP:SyncGroupSessions()
             local curMembers = SnapshotGroupMembers(chanId)
             local curMap = BuildRosterMap(curMembers)
             if not active then
+                local cKey, cName, cClass = self:GetPlayerIdentity()
                 sessionSeq = sessionSeq + 1
                 active = {
                     id = chanId .. ":" .. tostring(now) .. ":" .. tostring(sessionSeq),
                     chanId = chanId,
+                    charKey = cKey,
+                    charName = cName,
+                    charClass = cClass,
                     startedAt = now,
                     lastTime = now,
                     zone = zone,
@@ -1018,13 +1194,17 @@ end
 function CP:GetFilteredSessions(chanId, query)
     local list = self:GetSessionList(chanId)
     local q = string.lower(tostring(query or "")):gsub("^%s+", ""):gsub("%s+$", "")
+    local scope = (SocialPulseDB and SocialPulseDB.sessionCharScope) or "char"
+    local curCharKey = self:GetPlayerIdentity()
     local out = {}
     for _, s in ipairs(list) do
         if s then
-            local pass = (q == "")
-            if not pass then
+            local passScope = (scope == "all") or (s.active == true) or (s.charKey == curCharKey)
+            local pass = passScope and (q == "")
+            if passScope and not pass then
                 if s.customName and string.find(string.lower(s.customName), q, 1, true) then pass = true end
                 if not pass and s.note and string.find(string.lower(s.note), q, 1, true) then pass = true end
+                if not pass and s.charName and string.find(string.lower(s.charName), q, 1, true) then pass = true end
                 if not pass and s.zone and string.find(string.lower(s.zone), q, 1, true) then pass = true end
                 if not pass and type(s.members) == "table" then
                     for _, mn in ipairs(s.members) do
@@ -1122,6 +1302,17 @@ function CP:FormatSessionExport(chanId, sid)
 end
 
 function CP:ClearChannel(chanId)
+    if chanId == "guild" then
+        local b = self:GetActiveGuildBucket()
+        if not b then return end
+        b.messages = {}
+        b.unread = 0
+        if self.channels and self.channels.guild then
+            self.channels.guild.unread = 0
+        end
+        if self.RefreshUI then self:RefreshUI() end
+        return
+    end
     local ch = chanId and self.channels[chanId]
     if not ch then return end
     ch.messages = {}
@@ -1130,7 +1321,7 @@ function CP:ClearChannel(chanId)
 end
 
 function CP:FormatChannelExport(chanId)
-    local ch = chanId and self.channels[chanId]
+    local ch = (chanId == "guild") and self:GetActiveGuildBucket() or (chanId and self.channels[chanId])
     if not ch or not ch.messages or #ch.messages == 0 then return "" end
     local lines = {}
     for i = 1, #ch.messages do
@@ -1177,10 +1368,14 @@ function CP:HandleChannelMessage(chanId, sender, msg, guid, tag)
         local sess = self:GetActiveSession(chanId)
         if not sess then
             local z, inInst = GetCurrentZoneAndInstance()
+            local cKey, cName, cClass = self:GetPlayerIdentity()
             sessionSeq = sessionSeq + 1
             sess = {
                 id = chanId .. ":" .. tostring(msgObj.time) .. ":" .. tostring(sessionSeq),
                 chanId = chanId,
+                charKey = cKey,
+                charName = cName,
+                charClass = cClass,
                 startedAt = msgObj.time,
                 lastTime = msgObj.time,
                 zone = z,
@@ -1214,16 +1409,29 @@ function CP:HandleChannelMessage(chanId, sender, msg, guid, tag)
             end
         end
     else
-        table.insert(ch.messages, msgObj)
-        if #ch.messages > 500 then
-            table.remove(ch.messages, 1)
+        local targetCh = ch
+        local curGKey, curGName, curGRealm = nil, nil, nil
+        if chanId == "guild" then
+            curGKey, curGName, curGRealm = self:GetCurrentGuildKey()
+            if curGKey then
+                targetCh = self:EnsureGuildBucket(curGKey, curGName, curGRealm) or ch
+            end
         end
+        table.insert(targetCh.messages, msgObj)
+        if #targetCh.messages > 500 then
+            table.remove(targetCh.messages, 1)
+        end
+        targetCh.lastTime = msgObj.time
 
         if not isSelf then
             local mainVisible = self.mainFrame and self.mainFrame:IsShown()
-            local isViewingThis = mainVisible and (self.activeChannel == chanId)
+            local viewingGuild = (chanId ~= "guild") or (not curGKey) or (self.activeGuildKey == curGKey)
+            local isViewingThis = mainVisible and (self.activeChannel == chanId) and viewingGuild
             if not isViewingThis then
-                ch.unread = (ch.unread or 0) + 1
+                targetCh.unread = (targetCh.unread or 0) + 1
+                if targetCh ~= ch then
+                    ch.unread = (ch.unread or 0) + 1
+                end
             end
         end
     end
@@ -2082,6 +2290,20 @@ function CP:PruneOldConversations(silent)
             end
         end
     end
+    if SocialPulseDB.guildHistories then
+        for _, gb in pairs(SocialPulseDB.guildHistories) do
+            if gb and type(gb.messages) == "table" then
+                local kept = {}
+                for i = 1, #gb.messages do
+                    local m = gb.messages[i]
+                    if m and (m.time or 0) >= cutoff then
+                        kept[#kept + 1] = m
+                    end
+                end
+                gb.messages = kept
+            end
+        end
+    end
     if SocialPulseDB.sessions then
         for _, chanId in ipairs({ "party", "raid" }) do
             local slist = SocialPulseDB.sessions[chanId]
@@ -2346,6 +2568,8 @@ end
 
 function CP:ClearAllHistory()
     SocialPulseDB.conversations = {}
+    SocialPulseDB.guildHistories = {}
+    SocialPulseDB.sessions = { party = {}, raid = {} }
     if self.channels then
         for _, ch in pairs(self.channels) do
             ch.messages = {}
@@ -2353,6 +2577,8 @@ function CP:ClearAllHistory()
         end
     end
     self.activeKey = nil
+    self.activeSessionId = { party = nil, raid = nil }
+    self.activeGuildKey = nil
     if self.CloseAllPopouts then self:CloseAllPopouts() end
     if self.RefreshUI then self:RefreshUI() end
     if self.UpdateMinimapBadge then self:UpdateMinimapBadge() end
@@ -2680,12 +2906,23 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
         CP:HandleChannelMessage(targetChan, sender, msg, guid, tag)
 
     elseif event == "GROUP_ROSTER_UPDATE" or event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then
+        if event == "PLAYER_ENTERING_WORLD" then
+            CP:MigrateLegacyGuildHistory()
+            if not CP.activeGuildKey then
+                CP.activeGuildKey = CP:GetCurrentGuildKey()
+            end
+        end
         CP:SyncGroupSessions()
         if CP.mainFrame and CP.mainFrame:IsShown() and CP.activeChannel ~= "whisper" and CP.RefreshUI then
             CP:RefreshUI()
         end
 
     elseif event == "PLAYER_GUILD_UPDATE" then
+        CP:MigrateLegacyGuildHistory()
+        local curG = CP:GetCurrentGuildKey()
+        if curG and not CP.activeGuildKey then
+            CP.activeGuildKey = curG
+        end
         if CP.mainFrame and CP.mainFrame:IsShown() and CP.activeChannel ~= "whisper" and CP.RefreshUI then
             CP:RefreshUI()
         end
@@ -2777,6 +3014,22 @@ function CP:ClearDemoHistory(silent)
             end
         end
     end
+    if SocialPulseDB and SocialPulseDB.guildHistories then
+        for gk, gb in pairs(SocialPulseDB.guildHistories) do
+            if gb and gb.isDemo then
+                SocialPulseDB.guildHistories[gk] = nil
+                if self.activeGuildKey == gk then self.activeGuildKey = nil end
+                removed = removed + 1
+            elseif gb and gb.messages then
+                for i = #gb.messages, 1, -1 do
+                    if gb.messages[i] and gb.messages[i].isDemo then
+                        table.remove(gb.messages, i)
+                        removed = removed + 1
+                    end
+                end
+            end
+        end
+    end
     if not silent then
         if self.RefreshUI then self:RefreshUI() end
         if removed > 0 then
@@ -2790,14 +3043,11 @@ end
 function CP:LoadDemoHistory()
     self:ClearDemoHistory(true)
     local now = time()
-    local me = (UnitName and UnitName("player")) or "You"
-    local myClass = nil
-    if UnitClass then
-        local _, eng = UnitClass("player")
-        myClass = eng
-    end
+    local myCharKey, myCharName, myClass, myRealm = self:GetPlayerIdentity()
+    local me = myCharName or "You"
     local myLevel = (UnitLevel and UnitLevel("player")) or 60
     if myLevel <= 0 then myLevel = 60 end
+    local altKey = (myRealm ~= "") and ("Aldric-" .. myRealm) or "Aldric"
     local function mkMsg(offsetSec, dir, sender, classFile, level, zone, text, tag)
         return {
             dir = dir,
@@ -2828,6 +3078,7 @@ function CP:LoadDemoHistory()
     local demoParty = {
         {
             id = "demo:party:1", chanId = "party", isDemo = true,
+            charKey = myCharKey, charName = myCharName, charClass = myClass,
             startedAt = now - 7800, lastTime = now - 6900,
             zone = "The Deadmines", inInstance = true, active = false, pinned = false, unread = 0,
             note = "Good tank — add Kaelen for Stockades later",
@@ -2845,6 +3096,7 @@ function CP:LoadDemoHistory()
         },
         {
             id = "demo:party:2", chanId = "party", isDemo = true,
+            charKey = altKey, charName = "Aldric", charClass = "PALADIN",
             startedAt = now - 91200, lastTime = now - 89400,
             zone = "Scarlet Monastery", inInstance = true, active = false, pinned = true, unread = 0,
             members = { "Rorek", "Sylvie", "Thane" },
@@ -2858,6 +3110,7 @@ function CP:LoadDemoHistory()
         },
         {
             id = "demo:party:3", chanId = "party", isDemo = true,
+            charKey = myCharKey, charName = myCharName, charClass = myClass,
             startedAt = now - 259800, lastTime = now - 259200,
             zone = "Elwynn Forest", inInstance = false, active = false, pinned = false, unread = 0,
             members = { "Dax", "Fenn" },
@@ -2876,6 +3129,7 @@ function CP:LoadDemoHistory()
     local demoRaid = {
         {
             id = "demo:raid:1", chanId = "raid", isDemo = true,
+            charKey = myCharKey, charName = myCharName, charClass = myClass,
             startedAt = now - 66000, lastTime = now - 64200,
             zone = "Molten Core", inInstance = true, active = false, pinned = false, unread = 0,
             members = { "Aelira", "Gromm", "Korin", "Nessa", "Talia", "Varg" },
@@ -2889,6 +3143,7 @@ function CP:LoadDemoHistory()
         },
         {
             id = "demo:raid:2", chanId = "raid", isDemo = true,
+            charKey = altKey, charName = "Aldric", charClass = "PALADIN",
             startedAt = now - 346800, lastTime = now - 345600,
             zone = "Onyxia's Lair", inInstance = true, active = false, pinned = false, unread = 0,
             members = { "Aelira", "Talia", "Varg" },
@@ -2903,8 +3158,15 @@ function CP:LoadDemoHistory()
         table.insert(raidList, 1, demoRaid[i])
     end
 
-    local gch = self.channels and self.channels.guild
-    if gch and gch.messages then
+    local curGKey, curGName, curGRealm = self:GetCurrentGuildKey()
+    local primaryGuild
+    if curGKey then
+        primaryGuild = self:EnsureGuildBucket(curGKey, curGName, curGRealm)
+    else
+        primaryGuild = self:EnsureGuildBucket("demo:guild:1", "Silver Hand", myRealm)
+        if primaryGuild then primaryGuild.isDemo = true end
+    end
+    if primaryGuild and primaryGuild.messages then
         local demoGuild = {
             mkMsg(5400, "in",  "Aelira", "PRIEST",  60, "Stormwind City",     "Anyone up for a quick Deadmines run in 10?"),
             mkMsg(4900, "in",  "Varg",   "WARRIOR", 60, "Ironforge",          "Officer reminder: Molten Core signups close tonight.", "O"),
@@ -2912,8 +3174,19 @@ function CP:LoadDemoHistory()
             mkMsg(3600, "out", me,       nil,       nil,"Stormwind City",     "Count me in for raid tonight!"),
         }
         for _, m in ipairs(demoGuild) do
-            table.insert(gch.messages, m)
+            table.insert(primaryGuild.messages, m)
         end
+        primaryGuild.lastTime = math.max(primaryGuild.lastTime or 0, now - 3600)
+        self.activeGuildKey = primaryGuild.guildKey
+    end
+    local altGuild = self:EnsureGuildBucket("demo:guild:2", "Order of Dawn", myRealm)
+    if altGuild then
+        altGuild.isDemo = true
+        altGuild.messages = {
+            mkMsg(72000, "in", "Thane",  "PALADIN", 38, "Tirisfal Glades", "Alt guild bank now has free bags for new recruits!"),
+            mkMsg(71400, "in", "Sylvie", "HUNTER",  37, "Ironforge",       "Awesome, heading to the mailbox now."),
+        }
+        altGuild.lastTime = now - 71400
     end
 
     self.activeChannel = "party"

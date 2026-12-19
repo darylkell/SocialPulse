@@ -30,12 +30,12 @@ A modern popup chat, whisper messenger, persistent group/guild history tracker, 
 - Supports manual **`+ Link Alt`** entries and native OK/Cancel confirmation dialogs before removing tracked characters.
 
 ### Per-Session Party & Raid History + Persistent Guild/Officer Chat
-- **Per-session Party & Raid sidebar:** Groups chat into individual sessions rather than one flat stream (up to 40 unpinned sessions per channel, 300 messages/session, silent discard for 0-message groups, Pin protection, and Auto-Prune support).
+- **Per-session Party & Raid sidebar:** Groups chat into individual sessions tagged with your active character (`This Char` / `All Chars` filter pills in the sidebar, alt badges when viewing all characters, up to 40 unpinned sessions per channel, 300 messages/session, silent discard for 0-message groups, Pin protection, and Auto-Prune support).
 - **Custom Session Rename:** Give any Party or Raid session a custom title (leave blank to revert to the auto zone name); custom names are searchable in the sidebar while keeping the original zone in the header metadata.
 - **Session Notes:** Attach searchable personal notes to Party and Raid sessions, displayed in the session header.
 - **Toggleable Join / Leave Events:** Automatically records member `+ joined` / `- left` notices in Party/Raid sessions (excluded from empty-session discard) with a **`J/L`** checkbox in the main title bar (and in Settings).
-- **Identical-Roster Session Merging (optional):** Settings option (*Keep identical party/raid roster in one session*) to either split every run into its own session or automatically merge sessions whose complete participant roster matches an earlier saved session (with a `— Session resumed —` divider).
-- **Expanded Guild & Officer History:** Captures `CHAT_MSG_OFFICER` (`[O]` badge), saves up to 500 messages across reloads, respects Auto-Prune, and shows saved message counts.
+- **Identical-Roster Session Merging (optional):** Settings option (*Keep identical party/raid roster in one session*) to either split every run into its own session or automatically merge sessions from the same character whose complete participant roster matches an earlier saved session (with a `— Session resumed —` divider).
+- **Guild-Scoped History + Officer Chat:** Stores Guild & Officer (`[O]`) history per `<GuildName>-<Realm>` (up to 500 messages each, Auto-Prune aware) so alts in the same guild share one history while alts in different guilds stay separate, with a header switcher button to browse other saved guild archives read-only.
 - **Built-in Demo Data:** `/sp demo` and `/sp cleardemo` populate and cleanly remove sample Party, Raid, and Guild history without touching real logs.
 
 ### Per-Message Sender Metadata (`Cls`, `Lvl`, `Loc`)

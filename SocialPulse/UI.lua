@@ -1091,7 +1091,7 @@ local function RenderMessages(conv, isChannel, emptyOverride)
     for _, b in ipairs(ui.bubblePool) do
         b:Hide()
     end
-    local targetId = isChannel and ("chan:" .. tostring(conv and conv.id or "")) or ("conv:" .. tostring(conv and conv.key or ""))
+    local targetId = isChannel and ("chan:" .. tostring(conv and (conv.guildKey or conv.id) or "")) or ("conv:" .. tostring(conv and conv.key or ""))
     if targetId ~= ui.lastRenderedTarget then
         ui.lastRenderedTarget = targetId
         ui.msgPinnedToBottom = true
@@ -1302,21 +1302,39 @@ function CP:RefreshUI()
         ui.sidebarFrame:Show()
         ui.vertDivider:Show()
         for _, tb in ipairs(ui.tabButtons) do tb:Hide() end
+        if ui.btnGuildSwitch then ui.btnGuildSwitch:Hide() end
+
+        local scope = (SocialPulseDB and SocialPulseDB.sessionCharScope) or "char"
+        if ui.btnScopeChar and ui.btnScopeAll then
+            ui.btnScopeChar:Show()
+            ui.btnScopeAll:Show()
+            ui.btnScopeChar._cpActive = (scope == "char")
+            ui.btnScopeAll._cpActive = (scope == "all")
+            self:StyleButton(ui.btnScopeChar, false)
+            self:StyleButton(ui.btnScopeAll, false)
+        end
 
         ui.chatPane:ClearAllPoints()
         ui.chatPane:SetPoint("TOPLEFT", ui.sidebarFrame, "TOPRIGHT", 14, 0)
         ui.chatPane:SetPoint("BOTTOMRIGHT", ui.mainFrame, "BOTTOMRIGHT", -14, 42)
         if ui.chanSearchBox then ui.chanSearchBox:Hide() end
 
+        local curCharKey = self:GetPlayerIdentity()
         local sessions = self:GetFilteredSessions(chanId, self.searchQuery)
-        local activeSess = self:GetSessionById(chanId, self.activeSessionId[chanId])
+        local activeSess = nil
+        local wantedId = self.activeSessionId[chanId]
+        if wantedId then
+            for _, s in ipairs(sessions) do
+                if s and s.id == wantedId then activeSess = s break end
+            end
+        end
         if not activeSess and sessions[1] then
             activeSess = sessions[1]
             self.activeSessionId[chanId] = activeSess.id
         end
 
         local sideH = ui.sidebarFrame:GetHeight() or 394
-        local visibleRows = math.max(3, math.min(ui.MAX_CONV_POOL, math.floor((sideH - 42) / 48)))
+        local visibleRows = math.max(3, math.min(ui.MAX_CONV_POOL, math.floor((sideH - 64) / 48)))
         ui.MAX_CONV_ROWS = visibleRows
         local maxOffset = math.max(0, #sessions - visibleRows)
         if ui.convScrollOffset > maxOffset then ui.convScrollOffset = maxOffset end
@@ -1325,7 +1343,7 @@ function CP:RefreshUI()
         for i = 1, #ui.convRows do
             local row = ui.convRows[i]
             row:ClearAllPoints()
-            row:SetPoint("TOPLEFT", ui.sidebarFrame, "TOPLEFT", 4, -38 - (i - 1) * 48)
+            row:SetPoint("TOPLEFT", ui.sidebarFrame, "TOPLEFT", 4, -60 - (i - 1) * 48)
             local sess = (i <= visibleRows) and sessions[i + ui.convScrollOffset] or nil
             if sess then
                 row._cpKey = nil
@@ -1339,7 +1357,7 @@ function CP:RefreshUI()
                     self:ApplyCardSkin(row, t.btnBg[1] * 0.95, t.btnBg[2] * 0.95, t.btnBg[3] * 0.95, 0.56, 0.80, 0.86, 0.98, bOff and 0 or 0.20)
                 end
                 if row.avatar then
-                    row.avatar:SetClass(nil, sess.active == true)
+                    row.avatar:SetClass(sess.charClass, sess.active == true)
                 end
 
                 local prefix = ""
@@ -1351,6 +1369,10 @@ function CP:RefreshUI()
                 local cntTxt = tostring(#(sess.messages or {})) .. " msg" .. ((#(sess.messages or {}) == 1) and "" or "s")
                 local prevStr = (memTxt ~= "") and (memTxt .. " • " .. cntTxt) or cntTxt
                 if #prevStr > 26 then prevStr = string.sub(prevStr, 1, 25) .. "…" end
+                if (scope == "all" or (sess.charKey and sess.charKey ~= curCharKey)) and sess.charName and sess.charName ~= "" then
+                    local cHex = self:GetClassHex(sess.charClass)
+                    prevStr = "|cff" .. cHex .. "[" .. sess.charName .. "]|r " .. prevStr
+                end
                 row.preview:SetText(prevStr)
                 row.time:SetText(FormatSidebarTime(sess.lastTime or sess.startedAt))
 
@@ -1371,7 +1393,11 @@ function CP:RefreshUI()
         end
 
         if #sessions == 0 then
-            ui.sidebarFrame.emptyText:SetText("No saved " .. chanId .. " sessions yet.")
+            if scope == "char" then
+                ui.sidebarFrame.emptyText:SetText("No saved " .. chanId .. " sessions for this character.\nClick All Chars to view alts.")
+            else
+                ui.sidebarFrame.emptyText:SetText("No saved " .. chanId .. " sessions yet.")
+            end
             ui.sidebarFrame.emptyText:Show()
         else
             ui.sidebarFrame.emptyText:Hide()
@@ -1426,6 +1452,10 @@ function CP:RefreshUI()
             ui.headerName:SetText("|cff" .. (meta and meta.hex or "AAAAFF") .. sessTitle .. "|r" .. liveTag)
             local mParts = {}
             if dtStr ~= "" then mParts[#mParts + 1] = dtStr end
+            if activeSess.charName and activeSess.charName ~= "" then
+                local cHex = self:GetClassHex(activeSess.charClass)
+                mParts[#mParts + 1] = "|cff" .. cHex .. activeSess.charName .. "|r"
+            end
             if activeSess.customName and activeSess.customName ~= "" and activeSess.zone and activeSess.zone ~= "" and activeSess.zone ~= activeSess.customName then
                 mParts[#mParts + 1] = activeSess.zone
             end
@@ -1503,15 +1533,20 @@ function CP:RefreshUI()
         return
     end
 
-    -- Branch B: Guild Channel Mode -> full-width single feed
+    -- Branch B: Guild Channel Mode -> full-width single feed (scoped per <GuildName>-<Realm>)
     if self.activeChannel ~= "whisper" then
         local chanId = self.activeChannel
-        local ch = self.channels[chanId]
+        local ch = (chanId == "guild") and self:GetActiveGuildBucket() or self.channels[chanId]
         local meta = self.CHANNEL_META[chanId]
         local avail = self:IsChannelAvailable(chanId)
+        local curGKey = (chanId == "guild") and self:GetCurrentGuildKey() or nil
+        local isViewingCurrentGuild = (chanId ~= "guild") or (curGKey ~= nil and ch and ch.guildKey == curGKey)
+        local canSendGuild = avail and isViewingCurrentGuild
 
         ui.sidebarFrame:Hide()
         ui.vertDivider:Hide()
+        if ui.btnScopeChar then ui.btnScopeChar:Hide() end
+        if ui.btnScopeAll then ui.btnScopeAll:Hide() end
 
         ui.chatPane:ClearAllPoints()
         ui.chatPane:SetPoint("TOPLEFT", ui.mainFrame, "TOPLEFT", 14, -38)
@@ -1536,15 +1571,36 @@ function CP:RefreshUI()
         ui.btnClear:Show()
         if ui.chanSearchBox then ui.chanSearchBox:Show() end
 
+        local guilds = (chanId == "guild") and self:GetGuildHistoryList() or {}
+        local showGuildSwitcher = (chanId == "guild") and (#guilds > 1 or (ch and ch.guildKey and not isViewingCurrentGuild))
+        if ui.btnGuildSwitch then
+            if showGuildSwitcher then
+                local gIdx = 1
+                for idx, gb in ipairs(guilds) do
+                    if ch and gb.guildKey == ch.guildKey then gIdx = idx break end
+                end
+                local gTitle = (ch and ch.guildName and ch.guildName ~= "") and ch.guildName or "Guild"
+                if #gTitle > 14 then gTitle = string.sub(gTitle, 1, 13) .. "…" end
+                ui.btnGuildSwitch:SetText(gTitle .. " (" .. tostring(gIdx) .. "/" .. tostring(math.max(1, #guilds)) .. ")")
+                ui.btnGuildSwitch:Show()
+            else
+                ui.btnGuildSwitch:Hide()
+            end
+        end
+
+        local rightPad = showGuildSwitcher and -410 or -275
         ui.headerName:ClearAllPoints()
         ui.headerName:SetPoint("TOPLEFT", ui.headerBar, "TOPLEFT", 12, -8)
-        ui.headerName:SetPoint("TOPRIGHT", ui.headerBar, "TOPRIGHT", -275, -8)
-        ui.headerName:SetText("|cff" .. (meta and meta.hex or "38BDF8") .. (meta and self:L(meta.lkey) or chanId) .. "|r")
+        ui.headerName:SetPoint("TOPRIGHT", ui.headerBar, "TOPRIGHT", rightPad, -8)
+        local gHeaderTitle = (chanId == "guild" and ch and ch.guildName and ch.guildName ~= "")
+            and (self:L("CHAN_GUILD") .. " — <" .. ch.guildName .. ">")
+            or (meta and self:L(meta.lkey) or chanId)
+        ui.headerName:SetText("|cff" .. (meta and meta.hex or "38BDF8") .. gHeaderTitle .. "|r")
 
         ui.headerMeta:ClearAllPoints()
         ui.headerMeta:SetPoint("TOPLEFT", ui.headerName, "BOTTOMLEFT", 0, -2)
-        ui.headerMeta:SetPoint("TOPRIGHT", ui.headerBar, "TOPRIGHT", -275, -24)
-        ui.headerMeta:SetText(self:GetChannelStatusText(chanId))
+        ui.headerMeta:SetPoint("TOPRIGHT", ui.headerBar, "TOPRIGHT", rightPad, -24)
+        ui.headerMeta:SetText(self:GetChannelStatusText(chanId, ch))
 
         self:LayoutTemplateBar()
 
@@ -1555,7 +1611,7 @@ function CP:RefreshUI()
         ui.msgScrollBar:SetPoint("TOPRIGHT", ui.headerBar, "BOTTOMRIGHT", -1, -8)
         ui.msgScrollBar:SetPoint("BOTTOMRIGHT", ui.inputWrap, "TOPRIGHT", -1, 10)
 
-        if avail then
+        if canSendGuild then
             if ui.inputBox.SetEnabled then
                 ui.inputBox:SetEnabled(true)
             else
@@ -1582,8 +1638,12 @@ function CP:RefreshUI()
             end
             ui.sendBtn:Disable()
             ui.sendBtn:SetAlpha(0.45)
-            local notKey = (chanId == "guild" and "NOT_IN_GUILD") or (chanId == "party" and "NOT_IN_PARTY") or "NOT_IN_RAID"
-            ui.inputPlaceholder:SetText(self:L(notKey))
+            if chanId == "guild" and ch and ch.guildName and not isViewingCurrentGuild then
+                ui.inputPlaceholder:SetText("Viewing <" .. ch.guildName .. "> archive (read-only)")
+            else
+                local notKey = (chanId == "guild" and "NOT_IN_GUILD") or (chanId == "party" and "NOT_IN_PARTY") or "NOT_IN_RAID"
+                ui.inputPlaceholder:SetText(self:L(notKey))
+            end
             ui.inputPlaceholder:Show()
         end
 
@@ -1602,6 +1662,9 @@ function CP:RefreshUI()
     ui.sidebarFrame:Show()
     ui.vertDivider:Show()
     for _, tb in ipairs(ui.tabButtons) do tb:Show() end
+    if ui.btnScopeChar then ui.btnScopeChar:Hide() end
+    if ui.btnScopeAll then ui.btnScopeAll:Hide() end
+    if ui.btnGuildSwitch then ui.btnGuildSwitch:Hide() end
     ui.chatPane:ClearAllPoints()
     ui.chatPane:SetPoint("TOPLEFT", ui.sidebarFrame, "TOPRIGHT", 14, 0)
     ui.chatPane:SetPoint("BOTTOMRIGHT", ui.mainFrame, "BOTTOMRIGHT", -14, 42)
@@ -2342,6 +2405,27 @@ function CP:InitUI()
         table.insert(ui.tabButtons, tb)
     end
 
+    -- Party / Raid Character Scope Pills (shown in Party & Raid sidebar)
+    ui.btnScopeChar = self:CreateModernBtn(ui.sidebarFrame, 97, 19, "This Char", function()
+        if SocialPulseDB then SocialPulseDB.sessionCharScope = "char" end
+        ui.convScrollOffset = 0
+        CP:RefreshUI()
+    end)
+    ui.btnScopeChar:SetPoint("TOPLEFT", ui.sidebarFrame, "TOPLEFT", 7, -36)
+    self:TrackFont(ui.btnScopeChar.label, 10)
+    AttachBtnTip(ui.btnScopeChar, "This Character Only", "Show only Party/Raid sessions played on your currently loaded character.")
+    ui.btnScopeChar:Hide()
+
+    ui.btnScopeAll = self:CreateModernBtn(ui.sidebarFrame, 98, 19, "All Chars", function()
+        if SocialPulseDB then SocialPulseDB.sessionCharScope = "all" end
+        ui.convScrollOffset = 0
+        CP:RefreshUI()
+    end)
+    ui.btnScopeAll:SetPoint("TOPLEFT", ui.sidebarFrame, "TOPLEFT", 107, -36)
+    self:TrackFont(ui.btnScopeAll.label, 10)
+    AttachBtnTip(ui.btnScopeAll, "All Characters", "Show Party/Raid sessions across all characters on your account.")
+    ui.btnScopeAll:Hide()
+
     -- Subtle vertical glass separator between sidebar and chat pane
     ui.vertDivider = f:CreateTexture(nil, "ARTWORK")
     ui.vertDivider:SetWidth(1)
@@ -2513,6 +2597,22 @@ function CP:InitUI()
     end)
     ui.chanSearchClearBtn:Hide()
 
+    -- Guild History Switcher (shown in Guild header when multiple guilds are saved)
+    ui.btnGuildSwitch = self:CreateModernBtn(ui.headerBar, 128, 22, "Guild", function()
+        CP:CycleGuildHistory()
+    end)
+    ui.btnGuildSwitch:SetPoint("RIGHT", ui.chanSearchBox, "LEFT", -6, 0)
+    self:TrackFont(ui.btnGuildSwitch.label, 10)
+    AttachBtnTip(ui.btnGuildSwitch, "Switch Guild History", function()
+        local list = CP:GetGuildHistoryList()
+        local names = {}
+        for _, gb in ipairs(list) do
+            names[#names + 1] = "<" .. (gb.guildName or gb.guildKey) .. "> (" .. tostring(#(gb.messages or {})) .. ")"
+        end
+        return "Click to cycle saved guild histories (shared by alts in the same guild, separate across different guilds).\n\nSaved: " .. table.concat(names, ", ")
+    end)
+    ui.btnGuildSwitch:Hide()
+
     -- Context Action Buttons cleanly placed on the second row (never overlaps player name!)
     ui.btnInvite = self:CreateModernBtn(ui.headerBar, 48, 19, self:L("INVITE"), function()
         CP:InviteContact(CP.activeKey)
@@ -2647,6 +2747,10 @@ function CP:InitUI()
             local meta = CP.CHANNEL_META[CP.activeChannel]
             local log = CP:FormatChannelExport(CP.activeChannel)
             local title = meta and CP:L(meta.lkey) or CP.activeChannel
+            if CP.activeChannel == "guild" then
+                local b = CP:GetActiveGuildBucket()
+                if b and b.guildName and b.guildName ~= "" then title = "<" .. b.guildName .. ">" end
+            end
             CP:ShowCopyPopup(log, CP:L("EXPORT_TITLE") .. " (" .. title .. ")", true)
         end
     end)
@@ -2865,6 +2969,9 @@ function CP:InitUI()
                     limit = 500
                 end
             end
+        elseif CP.activeChannel == "guild" then
+            local b = CP:GetActiveGuildBucket()
+            if b then b.draft = txt end
         elseif CP.channels[CP.activeChannel] then
             CP.channels[CP.activeChannel].draft = txt
         end
