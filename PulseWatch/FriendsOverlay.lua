@@ -204,10 +204,86 @@ local function OwnerOf(ck, short)
     return bk and byKey[bk] or nil
 end
 
+local CLIENT_NAMES = {
+    WoW  = "WoW",
+    App  = "Battle.net",
+    BSAp = "Mobile",
+    Fen  = "Diablo IV",
+    D3   = "Diablo III",
+    OSI  = "Diablo II: R",
+    ANBS = "Diablo Immortal",
+    Pro  = "Overwatch 2",
+    WTCG = "Hearthstone",
+    S2   = "StarCraft II",
+    S1   = "StarCraft",
+    Hero = "Heroes of the Storm",
+    W3   = "Warcraft III",
+    RTRO = "Blizzard Arcade",
+    VIPR = "Call of Duty: BO4",
+    ODIN = "Call of Duty: MW",
+    LAZR = "Call of Duty: MW2",
+    ZEUS = "Call of Duty: CW",
+    FORE = "Call of Duty: VG",
+    AUKS = "Call of Duty",
+    GRY  = "Warcraft Rumble",
+    WLBY = "Crash 4",
+}
+
+local function GetWowFlavorTag(projectID)
+    if not projectID or not WOW_PROJECT_ID or projectID == WOW_PROJECT_ID then return nil end
+    if WOW_PROJECT_MAINLINE and projectID == WOW_PROJECT_MAINLINE then return "Retail" end
+    if WOW_PROJECT_CLASSIC and projectID == WOW_PROJECT_CLASSIC then return "Classic" end
+    if WOW_PROJECT_BURNING_CRUSADE_CLASSIC and projectID == WOW_PROJECT_BURNING_CRUSADE_CLASSIC then return "TBC" end
+    if WOW_PROJECT_WRATH_CLASSIC and projectID == WOW_PROJECT_WRATH_CLASSIC then return "Wrath" end
+    if WOW_PROJECT_CATACLYSM_CLASSIC and projectID == WOW_PROJECT_CATACLYSM_CLASSIC then return "Cata" end
+    if WOW_PROJECT_MISTS_CLASSIC and projectID == WOW_PROJECT_MISTS_CLASSIC then return "MoP" end
+    return "Other WoW"
+end
+
 local function IsWowGame(g)
     return type(g) == "table"
         and Plain(g.isOnline) == true
         and Plain(g.clientProgram) == (BNET_CLIENT_WOW or "WoW")
+end
+
+local function GameAccountPriority(g)
+    if type(g) ~= "table" or Plain(g.isOnline) ~= true then return 0 end
+    local client = SafeStr(g.clientProgram)
+    if client == (BNET_CLIENT_WOW or "WoW") then
+        if not WOW_PROJECT_ID or Plain(g.wowProjectID) == WOW_PROJECT_ID then
+            return 5
+        end
+        return 4
+    elseif client == "BSAp" then
+        return 1
+    elseif client == "App" or not client then
+        return 2
+    end
+    return 3
+end
+
+local function ApplyClientIcon(tex, clientProgram, row, entry)
+    if not (tex and clientProgram) then return false end
+    if C_Texture and C_Texture.GetTitleIconTexture then
+        local ver = (Enum and Enum.TitleIconVersion and Enum.TitleIconVersion.Small) or 0
+        tex:SetTexCoord(0, 1, 0, 1)
+        pcall(C_Texture.GetTitleIconTexture, clientProgram, ver, function(success, texture)
+            if success and texture and row.entry == entry then
+                tex:SetTexture(texture)
+                tex:SetTexCoord(0, 1, 0, 1)
+                tex:Show()
+            end
+        end)
+        return true
+    elseif BNet_GetClientTexture then
+        local ok, path = pcall(BNet_GetClientTexture, clientProgram)
+        if ok and path then
+            tex:SetTexture(path)
+            tex:SetTexCoord(0, 1, 0, 1)
+            return true
+        end
+    end
+    return false
 end
 
 -- Gather all PulseWatch conversations that belong to a friend row (B.net + linked characters)
@@ -368,15 +444,19 @@ local function ScanFriends()
             local okA, a = pcall(C_BattleNet.GetFriendAccountInfo, i)
             if okA and type(a) == "table" then
                 local g = type(a.gameAccountInfo) == "table" and a.gameAccountInfo or {}
-                if not IsWowGame(g) or (WOW_PROJECT_ID and Plain(g.wowProjectID) ~= WOW_PROJECT_ID) then
+                local bestPrio = GameAccountPriority(g)
+                if bestPrio < 5 then
                     local okGCount, gn = pcall(C_BattleNet.GetFriendNumGameAccounts, i)
                     gn = okGCount and tonumber(Plain(gn)) or 0
                     for j = 1, gn do
                         local okG, g2 = pcall(C_BattleNet.GetFriendGameAccountInfo, i, j)
-                        if okG and IsWowGame(g2) then
-                            local sameProj = (not WOW_PROJECT_ID) or (Plain(g2.wowProjectID) == WOW_PROJECT_ID)
-                            if sameProj or not IsWowGame(g) then g = g2 end
-                            if sameProj then break end
+                        if okG and type(g2) == "table" then
+                            local p2 = GameAccountPriority(g2)
+                            if p2 > bestPrio then
+                                g = g2
+                                bestPrio = p2
+                                if bestPrio == 5 then break end
+                            end
                         end
                     end
                 end
@@ -388,11 +468,29 @@ local function ScanFriends()
                 if not seen[key] then
                     local online = Plain(g.isOnline) == true
                     local inGame = IsWowGame(g)
+                    local clientProg = online and SafeStr(g.clientProgram) or nil
+                    local isOtherGame = online and (not inGame) and clientProg ~= nil and clientProg ~= "App" and clientProg ~= "BSAp"
+                    local gameName = clientProg and (CLIENT_NAMES[clientProg] or clientProg) or nil
+                    local wowFlavor = inGame and GetWowFlavorTag(Plain(g.wowProjectID)) or nil
                     local charName = inGame and SafeStr(g.characterName) or nil
                     local level = inGame and Plain(g.characterLevel) or nil
                     local area = inGame and SafeStr(g.areaName) or nil
                     local realm = inGame and SafeStr(g.realmName) or nil
                     local cf = inGame and ResolveClassFile(g.className, g.classToken) or nil
+                    local richPres = (not inGame and online) and SafeStr(g.richPresence) or nil
+                    -- Clean duplicate game name prefix inside richPresence if present
+                    local activity = richPres
+                    if activity and gameName and string.lower(activity) == string.lower(gameName) then
+                        activity = nil
+                    end
+                    local fullPresence = nil
+                    if not inGame and online then
+                        if gameName and activity then
+                            fullPresence = gameName .. " - " .. activity
+                        else
+                            fullPresence = gameName or activity or "Battle.net"
+                        end
+                    end
 
                     local tagShort = tag and tag:match("^([^#]+)") or nil
                     local e = {
@@ -406,12 +504,17 @@ local function ScanFriends()
                         sortName = string.lower(accName or tag or ""),
                         online = online,
                         inGame = inGame,
+                        isOtherGame = isOtherGame,
+                        clientProgram = clientProg,
+                        gameName = gameName,
+                        wowFlavor = wowFlavor,
+                        activity = activity,
                         away = Plain(a.isAFK) == true or Plain(g.isGameAFK) == true,
                         busy = Plain(a.isDND) == true or Plain(g.isGameBusy) == true,
                         classFile = cf,
                         level = level,
                         zone = area,
-                        presence = (not inGame and online) and (SafeStr(g.richPresence) or "Battle.net") or nil,
+                        presence = fullPresence,
                         lastOnlineTime = tonumber(Plain(a.lastOnlineTime)),
                         note = SafeStr(a.note),
                     }
@@ -426,7 +529,8 @@ local function ScanFriends()
                         local ck, short = CharKey(charName)
                         e.charName = short or charName
                         e.charShortLower = short and string.lower(short) or nil
-                        e.sub = e.charName
+                        e.sub = (wowFlavor and ("[" .. wowFlavor .. "] ") or "")
+                            .. e.charName
                             .. (level and (" " .. tostring(level)) or "")
                             .. (area and (" - " .. area) or "")
                         local myRealm = GetRealmName and GetRealmName()
@@ -441,7 +545,7 @@ local function ScanFriends()
                             RecordBNetChar(db, key, charName, realm, cf, level, area)
                         end
                     elseif online then
-                        e.sub = SafeStr(g.richPresence) or "Battle.net"
+                        e.sub = fullPresence or "Battle.net"
                     else
                         e.sub = "Offline"
                     end
@@ -659,8 +763,16 @@ local function ScanFriends()
     wasOnline = nowOnline
 
     table.sort(list, function(a, b)
-        local ra = (a.unread > 0 and 0) or (a.inGame and 1) or (a.online and 2) or 3
-        local rb = (b.unread > 0 and 0) or (b.inGame and 1) or (b.online and 2) or 3
+        local ra = (a.unread > 0 and 0)
+            or (a.inGame and (a.wowFlavor and 1.5 or 1))
+            or (a.isOtherGame and 2)
+            or (a.online and 2.5)
+            or 3
+        local rb = (b.unread > 0 and 0)
+            or (b.inGame and (b.wowFlavor and 1.5 or 1))
+            or (b.isOtherGame and 2)
+            or (b.online and 2.5)
+            or 3
         if ra ~= rb then return ra < rb end
         local wa = (db.watchlist[a.key] or a.isManual) and 0 or 1
         local wb = (db.watchlist[b.key] or b.isManual) and 0 or 1
@@ -1253,7 +1365,13 @@ FormatDisplayName = function(db, e)
 end
 
 local function FormatCharCol(db, e)
-    if not e.online or not e.inGame then return "" end
+    if not e.online then return "" end
+    if not e.inGame then
+        if e.isOtherGame and db.showChar and e.gameName then
+            return "|cff7DD3FC" .. e.gameName .. "|r"
+        end
+        return ""
+    end
     local charPart = (e.isBNet and db.showChar) and e.charName or nil
     local lvlPart = (db.showLevel and e.level) and tostring(e.level) or nil
     if charPart and lvlPart then
@@ -1288,7 +1406,24 @@ local function FormatZoneCol(db, e)
 
     local locText = nil
     if db.showZone then
-        locText = e.inGame and e.zone or (e.presence or "Battle.net")
+        if e.inGame then
+            if e.wowFlavor and e.zone then
+                locText = "|cff60A5FA" .. e.wowFlavor .. "|r · " .. e.zone
+            elseif e.wowFlavor then
+                locText = "|cff60A5FA" .. e.wowFlavor .. "|r"
+            else
+                locText = e.zone
+            end
+        elseif e.isOtherGame then
+            -- If Game Name is already shown in the Char column, show just rich activity here
+            if db.showChar and e.gameName then
+                locText = e.activity or ""
+            else
+                locText = e.presence or e.gameName or "Battle.net"
+            end
+        else
+            locText = e.presence or e.gameName or "Battle.net"
+        end
     end
 
     if statusPrefix and locText and locText ~= "" then
@@ -1359,7 +1494,11 @@ local function RenderOverlay()
 
             local tc = db.classIcon and e.online and e.classFile and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[e.classFile] or nil
             if tc then
+                r.classIcon:SetTexture(CLASS_ICONS)
                 r.classIcon:SetTexCoord(tc[1] + 0.02, tc[2] - 0.02, tc[3] + 0.02, tc[4] - 0.02)
+                r.classIcon:Show()
+                anyClassIcon = true
+            elseif db.classIcon and e.online and e.clientProgram and ApplyClientIcon(r.classIcon, e.clientProgram, r, e) then
                 r.classIcon:Show()
                 anyClassIcon = true
             else
