@@ -28,7 +28,8 @@ local FO_DEFAULTS = {
 }
 
 local fo = {}     -- overlay frame & widget refs
-local pk = {}     -- watchlist/options picker refs
+local mn = {}     -- dropdown context menu refs
+local pk = {}     -- watchlist picker refs
 local rows = {}
 local entries = {}
 local visibleEntries = {}
@@ -558,7 +559,7 @@ local function OnOverlayUpdate(self, elapsed)
         hoverElapsed = hoverElapsed + elapsed
         if hoverElapsed >= 0.08 then
             hoverElapsed = 0
-            local over = self:IsMouseOver() and true or false
+            local over = (self:IsMouseOver() or (mn.frame and mn.frame:IsShown())) and true or false
             if over ~= self._isHover then
                 self._isHover = over
                 ApplyChromeVisibility(over)
@@ -833,7 +834,7 @@ local function RenderOverlay()
     UpdateOverlayOnUpdateScript()
 end
 
----------------------------------------------------------------------------- Watchlist & Options Picker
+---------------------------------------------------------------------------- Context Menu & Watchlist Picker
 local function CreateMiniCheckbox(parent, x, y, label, onToggle)
     local cb = CreateFrame("CheckButton", nil, parent, "BackdropTemplate")
     cb:SetSize(14, 14)
@@ -866,26 +867,197 @@ local function CreateMiniCheckbox(parent, x, y, label, onToggle)
     return cb
 end
 
+local function HideContextMenu()
+    if mn.frame then mn.frame:Hide() end
+    if mn.catcher then mn.catcher:Hide() end
+end
+
+local function RefreshContextMenu()
+    if not mn.frame or not mn.frame:IsShown() then return end
+    local db = GetDB()
+    if not db then return end
+    local t = CP:GetTheme()
+
+    CP:ApplyCardSkin(mn.frame, t.bg[1] * 1.15, t.bg[2] * 1.15, t.bg[3] * 1.15, 0.98, t.accent[1], t.accent[2], t.accent[3], t.borderless and 0.18 or 0.68)
+    if mn.solidBg then
+        mn.solidBg:SetColorTexture(t.bg[1], t.bg[2], t.bg[3], 0.97)
+    end
+    if mn.div then
+        mn.div:SetVertexColor(t.accent[1], t.accent[2], t.accent[3], 0.35)
+    end
+
+    for _, item in ipairs(mn.toggles or {}) do
+        local on = item.get(db) and true or false
+        item.dot:SetShown(on)
+        item.dot:SetVertexColor(t.accent[1], t.accent[2], t.accent[3], 1.0)
+        item.box:SetColorTexture(t.surface[1], t.surface[2], t.surface[3], 0.95)
+        item.boxBorder:SetColorTexture(on and t.accent[1] or 0.42, on and t.accent[2] or 0.48, on and t.accent[3] or 0.58, on and 0.90 or 0.65)
+        item.label:SetTextColor(on and 0.98 or 0.78, on and 0.99 or 0.82, on and 1.00 or 0.88)
+    end
+end
+
+local function BuildContextMenu()
+    if mn.frame then return end
+
+    local catcher = CreateFrame("Button", nil, UIParent)
+    catcher:SetAllPoints(UIParent)
+    catcher:SetFrameStrata("DIALOG")
+    catcher:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    catcher:SetScript("OnClick", HideContextMenu)
+    catcher:Hide()
+    mn.catcher = catcher
+
+    local m = CreateFrame("Frame", "PulseWatchFriendsMenu", UIParent, "BackdropTemplate")
+    m:SetSize(184, 224)
+    m:SetFrameStrata("FULLSCREEN_DIALOG")
+    m:SetClampedToScreen(true)
+    m:EnableMouse(true)
+    m:SetScript("OnHide", function()
+        if mn.catcher then mn.catcher:Hide() end
+    end)
+    m:Hide()
+    table.insert(UISpecialFrames, "PulseWatchFriendsMenu")
+    CP:RegisterFontRoot(m)
+    mn.frame = m
+
+    local solid = m:CreateTexture(nil, "BACKGROUND", nil, -6)
+    solid:SetPoint("TOPLEFT", 2, -2)
+    solid:SetPoint("BOTTOMRIGHT", -2, 2)
+    solid:SetColorTexture(0.05, 0.07, 0.12, 0.97)
+    mn.solidBg = solid
+
+    mn.toggles = {}
+    local toggleDefs = {
+        { label = "Watchlist Only",   get = function(d) return d.watchlistOnly end,   set = function(d, v) d.watchlistOnly = v; CP:RefreshFriendsOverlay() end },
+        { label = "Show Offline",     get = function(d) return d.showOffline end,     set = function(d, v) d.showOffline = v; CP:RefreshFriendsOverlay() end },
+        { label = "Class Icons",      get = function(d) return d.classIcon end,       set = function(d, v) d.classIcon = v; CP:RefreshFriendsOverlay() end },
+        { label = "In-Game Friends",  get = function(d) return d.showGameFriends end, set = function(d, v) d.showGameFriends = v; CP:RefreshFriendsOverlay() end },
+        { label = "Transparent Mode", get = function(d) return d.transparent end,     set = function(d, v) d.transparent = v; CP:ApplyFriendsOverlayTheme() end },
+        { label = "Online Sound",     get = function(d) return d.onlineSound end,     set = function(d, v) d.onlineSound = v end },
+    }
+
+    local y = -8
+    for _, def in ipairs(toggleDefs) do
+        local btn = CreateFrame("Button", nil, m)
+        btn:SetHeight(22)
+        btn:SetPoint("TOPLEFT", m, "TOPLEFT", 6, y)
+        btn:SetPoint("TOPRIGHT", m, "TOPRIGHT", -6, y)
+
+        local hl = btn:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints()
+        hl:SetColorTexture(1, 1, 1, 0.10)
+
+        local boxBorder = btn:CreateTexture(nil, "BACKGROUND")
+        boxBorder:SetSize(12, 12)
+        boxBorder:SetPoint("LEFT", btn, "LEFT", 6, 0)
+        boxBorder:SetColorTexture(0.45, 0.52, 0.62, 0.70)
+
+        local box = btn:CreateTexture(nil, "ARTWORK")
+        box:SetSize(10, 10)
+        box:SetPoint("CENTER", boxBorder, "CENTER", 0, 0)
+        box:SetColorTexture(0.08, 0.10, 0.14, 0.95)
+
+        local dot = btn:CreateTexture(nil, "OVERLAY")
+        dot:SetSize(6, 6)
+        dot:SetPoint("CENTER", boxBorder, "CENTER", 0, 0)
+        dot:SetTexture(CP.TEX.CIRCLE_DOT)
+        dot:Hide()
+
+        local lbl = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        lbl:SetPoint("LEFT", boxBorder, "RIGHT", 8, 0)
+        lbl:SetPoint("RIGHT", btn, "RIGHT", -6, 0)
+        lbl:SetJustifyH("LEFT")
+        lbl:SetText(def.label)
+        CP:TrackFont(lbl, 10)
+
+        btn:SetScript("OnClick", function()
+            local db = GetDB()
+            if not db then return end
+            def.set(db, not def.get(db))
+            RefreshContextMenu()
+        end)
+
+        mn.toggles[#mn.toggles + 1] = { get = def.get, box = box, boxBorder = boxBorder, dot = dot, label = lbl }
+        y = y - 22
+    end
+
+    y = y - 4
+    mn.div = CP:CreateGlowDivider(m)
+    mn.div:SetPoint("TOPLEFT", m, "TOPLEFT", 10, y)
+    mn.div:SetPoint("TOPRIGHT", m, "TOPRIGHT", -10, y)
+    y = y - 6
+
+    local actionDefs = {
+        { label = "Manage Watchlist...", fn = function() HideContextMenu(); CP:ToggleFriendsPicker() end },
+        { label = "Mark All Read",       fn = function()
+            HideContextMenu()
+            for _, e in ipairs(entries) do
+                if e.unread > 0 then MarkEntryRead(e, true) end
+            end
+        end },
+        { label = "Reset Position",      fn = function()
+            HideContextMenu()
+            GetDB().pos = nil
+            if fo.frame then
+                fo.frame:ClearAllPoints()
+                fo.frame:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -240, -200)
+            end
+        end },
+    }
+
+    for _, act in ipairs(actionDefs) do
+        local btn = CreateFrame("Button", nil, m)
+        btn:SetHeight(22)
+        btn:SetPoint("TOPLEFT", m, "TOPLEFT", 6, y)
+        btn:SetPoint("TOPRIGHT", m, "TOPRIGHT", -6, y)
+
+        local hl = btn:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints()
+        hl:SetColorTexture(1, 1, 1, 0.10)
+
+        local lbl = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        lbl:SetPoint("LEFT", btn, "LEFT", 8, 0)
+        lbl:SetPoint("RIGHT", btn, "RIGHT", -6, 0)
+        lbl:SetJustifyH("LEFT")
+        lbl:SetText(act.label)
+        lbl:SetTextColor(0.88, 0.93, 0.99)
+        CP:TrackFont(lbl, 10)
+
+        btn:SetScript("OnClick", act.fn)
+        y = y - 22
+    end
+
+    m:SetHeight(math.abs(y) + 8)
+end
+
+function CP:ToggleFriendsMenu(anchor)
+    BuildContextMenu()
+    if mn.frame:IsShown() then
+        HideContextMenu()
+        return
+    end
+    mn.frame:ClearAllPoints()
+    local target = anchor or fo.pickBtn or fo.frame
+    local cx = fo.frame and fo.frame:GetCenter()
+    if target then
+        if cx and cx < (UIParent:GetWidth() / 2) then
+            mn.frame:SetPoint("TOPLEFT", target, "BOTTOMLEFT", 0, -4)
+        else
+            mn.frame:SetPoint("TOPRIGHT", target, "BOTTOMRIGHT", 0, -4)
+        end
+    else
+        mn.frame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+    end
+    mn.catcher:Show()
+    mn.frame:Show()
+    RefreshContextMenu()
+end
+
 local function RenderPicker()
     if not pk.frame or not pk.frame:IsShown() then return end
     local db = GetDB()
     if not db then return end
     local t = CP:GetTheme()
-
-    pk.btnAll._cpActive = not db.watchlistOnly
-    pk.btnWatch._cpActive = db.watchlistOnly
-    CP:StyleButton(pk.btnAll, false)
-    CP:StyleButton(pk.btnWatch, false)
-
-    pk.chkOffline:SetValue(db.showOffline)
-    pk.chkClass:SetValue(db.classIcon)
-    pk.chkGame:SetValue(db.showGameFriends)
-    pk.chkTrans:SetValue(db.transparent)
-    pk.chkSound:SetValue(db.onlineSound)
-
-    for _, cb in ipairs({ pk.chkOffline, pk.chkClass, pk.chkGame, pk.chkTrans, pk.chkSound }) do
-        cb.check:SetColorTexture(t.accent[1], t.accent[2], t.accent[3], 0.95)
-    end
 
     local sorted = {}
     for _, e in ipairs(entries) do sorted[#sorted + 1] = e end
@@ -921,7 +1093,7 @@ end
 local function BuildPicker()
     if pk.frame then return end
     local f = CreateFrame("Frame", "PulseWatchFriendsPicker", UIParent, "BackdropTemplate")
-    f:SetSize(336, 412)
+    f:SetSize(296, 306)
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
     f:SetFrameStrata("DIALOG")
     f:SetClampedToScreen(true)
@@ -938,72 +1110,33 @@ local function BuildPicker()
     pk.rows = {}
     CP:RegisterFontRoot(f)
 
-    pk.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    pk.title:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -12)
-    pk.title:SetText("Friends Overlay & Watchlist")
+    pk.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    pk.title:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -10)
+    pk.title:SetText("Watchlist")
     CP:TrackFont(pk.title, 12)
 
-    local closeBtn = CP:CreateModernBtn(f, 22, 20, "X", function() f:Hide() end)
-    closeBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -10, -10)
+    local closeBtn = CP:CreateModernBtn(f, 20, 18, "X", function() f:Hide() end)
+    closeBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -8, -8)
 
-    -- Mode switch: All Friends vs Watchlist Only
-    pk.btnAll = CP:CreateModernBtn(f, 150, 22, "All Friends", function()
-        GetDB().watchlistOnly = false
+    local btnWatchNone = CP:CreateModernBtn(f, 44, 18, "None", function()
+        wipe(GetDB().watchlist)
         CP:RefreshFriendsOverlay()
     end)
-    pk.btnAll:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -38)
+    btnWatchNone:SetPoint("RIGHT", closeBtn, "LEFT", -4, 0)
 
-    pk.btnWatch = CP:CreateModernBtn(f, 150, 22, "Watchlist Only", function()
-        GetDB().watchlistOnly = true
-        CP:RefreshFriendsOverlay()
-    end)
-    pk.btnWatch:SetPoint("TOPRIGHT", f, "TOPRIGHT", -14, -38)
-
-    -- Compact options
-    pk.chkOffline = CreateMiniCheckbox(f, 16, -68, "Show offline", function(v)
-        GetDB().showOffline = v
-        CP:RefreshFriendsOverlay()
-    end)
-    pk.chkClass = CreateMiniCheckbox(f, 174, -68, "Class icons", function(v)
-        GetDB().classIcon = v
-        CP:RefreshFriendsOverlay()
-    end)
-    pk.chkGame = CreateMiniCheckbox(f, 16, -88, "In-game friends", function(v)
-        GetDB().showGameFriends = v
-        CP:RefreshFriendsOverlay()
-    end)
-    pk.chkTrans = CreateMiniCheckbox(f, 174, -88, "Transparent mode", function(v)
-        GetDB().transparent = v
-        CP:ApplyFriendsOverlayTheme()
-    end)
-    pk.chkSound = CreateMiniCheckbox(f, 16, -108, "Online sound alert", function(v)
-        GetDB().onlineSound = v
-    end)
-
-    local listHdr = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    listHdr:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -130)
-    listHdr:SetText("Check friends to pin on your Watchlist:")
-    CP:TrackFont(listHdr, 10)
-
-    local btnWatchAll = CP:CreateModernBtn(f, 44, 18, "All", function()
+    local btnWatchAll = CP:CreateModernBtn(f, 38, 18, "All", function()
         local db = GetDB()
         for _, e in ipairs(pk.list or {}) do db.watchlist[e.key] = true end
         CP:RefreshFriendsOverlay()
     end)
-    btnWatchAll:SetPoint("TOPRIGHT", f, "TOPRIGHT", -64, -126)
-
-    local btnWatchNone = CP:CreateModernBtn(f, 46, 18, "None", function()
-        wipe(GetDB().watchlist)
-        CP:RefreshFriendsOverlay()
-    end)
-    btnWatchNone:SetPoint("TOPRIGHT", f, "TOPRIGHT", -14, -126)
+    btnWatchAll:SetPoint("RIGHT", btnWatchNone, "LEFT", -4, 0)
 
     -- Scrollable checklist rows
     for i = 1, PICK_ROWS do
         local row = CreateFrame("Frame", nil, f)
         row:SetHeight(PICK_ROW_H)
-        row:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -148 - (i - 1) * PICK_ROW_H)
-        row:SetPoint("TOPRIGHT", f, "TOPRIGHT", -14, -148 - (i - 1) * PICK_ROW_H)
+        row:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -34 - (i - 1) * PICK_ROW_H)
+        row:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, -34 - (i - 1) * PICK_ROW_H)
 
         row.cb = CreateMiniCheckbox(row, 2, -4, "", function(v)
             local e = row.entry
@@ -1036,15 +1169,15 @@ local function BuildPicker()
     end
 
     pk.scrollHint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    pk.scrollHint:SetPoint("BOTTOM", f, "BOTTOM", 0, 74)
+    pk.scrollHint:SetPoint("BOTTOM", f, "BOTTOM", 0, 38)
     pk.scrollHint:SetText("Scroll wheel for more friends")
     CP:TrackFont(pk.scrollHint, 9)
     pk.scrollHint:Hide()
 
     -- Manual character add bar
     local addBox = CreateFrame("EditBox", nil, f, "BackdropTemplate")
-    addBox:SetSize(226, 22)
-    addBox:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 14, 46)
+    addBox:SetSize(196, 22)
+    addBox:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 12, 12)
     addBox:SetFontObject("GameFontHighlightSmall")
     addBox:SetTextInsets(8, 8, 0, 0)
     addBox:SetAutoFocus(false)
@@ -1079,26 +1212,8 @@ local function BuildPicker()
     end
     addBox:SetScript("OnEnterPressed", DoAddChar)
 
-    local addBtn = CP:CreateModernBtn(f, 76, 22, "+ Add", DoAddChar)
-    addBtn:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -14, 46)
-
-    -- Footer actions
-    local markAllBtn = CP:CreateModernBtn(f, 150, 24, "Mark All Read", function()
-        for _, e in ipairs(entries) do
-            if e.unread > 0 then MarkEntryRead(e, true) end
-        end
-    end)
-    markAllBtn:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 14, 14)
-
-    local resetBtn = CP:CreateModernBtn(f, 150, 24, "Reset Position", function()
-        local db = GetDB()
-        db.pos = nil
-        if fo.frame then
-            fo.frame:ClearAllPoints()
-            fo.frame:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -240, -200)
-        end
-    end)
-    resetBtn:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -14, 14)
+    local addBtn = CP:CreateModernBtn(f, 68, 22, "+ Add", DoAddChar)
+    addBtn:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -12, 12)
 
     f:SetScript("OnMouseWheel", function(_, delta)
         pk.offset = (pk.offset or 0) - delta * 3
@@ -1111,6 +1226,17 @@ function CP:ToggleFriendsPicker()
     if pk.frame:IsShown() then
         pk.frame:Hide()
     else
+        pk.frame:ClearAllPoints()
+        local cx = fo.frame and fo.frame:GetCenter()
+        if fo.frame and fo.frame:IsShown() then
+            if cx and cx < (UIParent:GetWidth() / 2) then
+                pk.frame:SetPoint("TOPLEFT", fo.frame, "TOPRIGHT", 8, 0)
+            else
+                pk.frame:SetPoint("TOPRIGHT", fo.frame, "TOPLEFT", -8, 0)
+            end
+        else
+            pk.frame:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
+        end
         CP:ApplyFrameTheme(pk.frame, true)
         pk.frame:Show()
         RenderPicker()
@@ -1144,8 +1270,9 @@ function CP:ApplyFriendsOverlayTheme()
     end
     if pk.frame then
         self:ApplyFrameTheme(pk.frame, true)
-        pk.title:SetText("|cff" .. (t.accentHex or "38BDF8") .. "Friends Overlay|r & Watchlist")
+        pk.title:SetText("|cff" .. (t.accentHex or "38BDF8") .. "Watchlist|r")
     end
+    RefreshContextMenu()
 
     fo.frame._isHover = nil
     if db and db.transparent then
@@ -1210,6 +1337,11 @@ function CP:InitFriendsOverlay()
         scrollOffset = scrollOffset - delta
         RenderOverlay()
     end)
+    f:SetScript("OnMouseUp", function(_, mouseBtn)
+        if mouseBtn == "RightButton" then
+            CP:ToggleFriendsMenu(fo.pickBtn)
+        end
+    end)
 
     fo.frame = f
     self:RegisterFontRoot(f)
@@ -1219,10 +1351,16 @@ function CP:InitFriendsOverlay()
     fo.title:SetJustifyH("LEFT")
     self:TrackFont(fo.title, 11)
 
-    fo.pickBtn = self:CreateModernBtn(f, 44, 18, "List", function()
-        CP:ToggleFriendsPicker()
+    fo.pickBtn = self:CreateModernBtn(f, 22, 18, "...", function(selfBtn)
+        CP:ToggleFriendsMenu(selfBtn)
     end)
     fo.pickBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -6, -4)
+    fo.pickBtn:HookScript("OnEnter", function(selfBtn)
+        GameTooltip:SetOwner(selfBtn, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Overlay Menu", 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    fo.pickBtn:HookScript("OnLeave", function() GameTooltip:Hide() end)
 
     fo.divider = self:CreateGlowDivider(f)
     fo.divider:SetPoint("TOPLEFT", f, "TOPLEFT", 8, -HEADER_H)
