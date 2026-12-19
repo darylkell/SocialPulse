@@ -30,11 +30,16 @@ local FO_DEFAULTS = {
     locked = false,
     fadeInCombat = false,
     onlineSound = false,
+    notifyEnabled = true,
+    notifyBNet = true,
+    notifyListed = true,
+    notifyOthers = true,
     vipSound = "ready",
     vipInCombat = true,
     pos = nil,
     width = nil,
     watchlist = {},
+    mutedKeys = {},
     manualChars = {},
     linkedChars = {},
     bnetChars = {},
@@ -86,6 +91,7 @@ local function GetDB()
         end
     end
     if type(db.watchlist) ~= "table" then db.watchlist = {} end
+    if type(db.mutedKeys) ~= "table" then db.mutedKeys = {} end
     if type(db.manualChars) ~= "table" then db.manualChars = {} end
     if type(db.linkedChars) ~= "table" then db.linkedChars = {} end
     if type(db.bnetChars) ~= "table" then db.bnetChars = {} end
@@ -362,17 +368,21 @@ local function GetMatchingConversations(e)
 end
 
 local function ComputeUnread(e)
+    local db = GetDB()
+    if db and e and db.mutedKeys[e.key] then return 0, {} end
     local count = 0
     local msgs = {}
     for _, conv in ipairs(GetMatchingConversations(e)) do
         if not conv.muted and (conv.unread or 0) > 0 then
-            count = count + (conv.unread or 0)
-            local list = conv.messages or {}
-            local startIdx = math.max(1, #list - (conv.unread or 1) + 1)
-            for i = startIdx, #list do
-                local m = list[i]
-                if m and m.dir == "in" then
-                    msgs[#msgs + 1] = m
+            if (not CP.ShouldNotifyConversation) or CP:ShouldNotifyConversation(conv) then
+                count = count + (conv.unread or 0)
+                local list = conv.messages or {}
+                local startIdx = math.max(1, #list - (conv.unread or 1) + 1)
+                for i = startIdx, #list do
+                    local m = list[i]
+                    if m and m.dir == "in" then
+                        msgs[#msgs + 1] = m
+                    end
                 end
             end
         end
@@ -864,6 +874,65 @@ function CP:IsConversationWatchlisted(conv)
     if db.watchlist[ck] == true then return true end
     local bk = alias[ck] or db.linkedChars[ck]
     if bk and db.watchlist[bk] == true then return true end
+    return false
+end
+
+function CP:SyncMuteFromConversation(conv)
+    if not conv then return end
+    local db = GetDB()
+    if not db then return end
+    local val = conv.muted and true or nil
+    if conv.isBNet then
+        local match = FindBNetEntryForConv(conv)
+        if match then db.mutedKeys[match.key] = val end
+    else
+        local shortLow = conv.name and string.lower(self:StripRealm(conv.name)) or nil
+        if shortLow then
+            local ck = "c:" .. shortLow
+            db.mutedKeys[ck] = val
+            local bk = alias[ck] or db.linkedChars[ck]
+            if bk then db.mutedKeys[bk] = val end
+        end
+    end
+end
+
+function CP:ShouldNotifyConversation(conv)
+    if not conv then return false end
+    if conv.muted then return false end
+    local db = GetDB()
+    if not db then return true end
+    if not db.notifyEnabled then return false end
+
+    local isBNet = false
+    local isListed = false
+
+    if conv.isBNet then
+        isBNet = true
+        local match = FindBNetEntryForConv(conv)
+        if match then
+            if db.mutedKeys[match.key] then return false end
+            if db.watchlist[match.key] then isListed = true end
+        end
+    else
+        local shortLow = conv.name and string.lower(self:StripRealm(conv.name)) or nil
+        if shortLow then
+            local ck = "c:" .. shortLow
+            if db.mutedKeys[ck] then return false end
+            local bk = alias[ck] or db.linkedChars[ck]
+            if bk then
+                if db.mutedKeys[bk] then return false end
+                isBNet = true
+                if db.watchlist[bk] then isListed = true end
+            end
+            if db.watchlist[ck] or db.manualChars[ck] then
+                isListed = true
+            end
+        end
+    end
+
+    if isListed and db.notifyListed then return true end
+    if isBNet and db.notifyBNet then return true end
+    if (not isBNet) and (not isListed) and db.notifyOthers then return true end
     return false
 end
 
@@ -1447,6 +1516,9 @@ local function ShowRowTooltip(btn)
         end
     end
 
+    if db and db.mutedKeys[e.key] then
+        GameTooltip:AddLine("Alerts muted for this person", 0.95, 0.45, 0.45)
+    end
     if e.hiddenOnline then GameTooltip:AddLine("Appearing offline on Battle.net", 1, 0.65, 0.2) end
     if e.note then GameTooltip:AddLine(e.note, 1, 0.82, 0, true) end
 
@@ -1740,8 +1812,9 @@ local function RenderOverlay()
             end
 
             local starPrefix = (not db.watchlistOnly and db.watchlist[e.key]) and STAR_ICON or ""
+            local mutePrefix = db.mutedKeys[e.key] and "|cff64748B[M]|r " or ""
             r.name:SetWidth(0)
-            r.name:SetText(starPrefix .. FormatDisplayName(db, e))
+            r.name:SetText(starPrefix .. mutePrefix .. FormatDisplayName(db, e))
             local nw = r.name:GetStringWidth() or 0
             if nw > maxNameW then maxNameW = nw end
 
@@ -1961,6 +2034,10 @@ local function BuildContextMenu()
         { label = "Fade in Combat",        get = function(d) return d.fadeInCombat end,        set = function(d, v) d.fadeInCombat = v; UpdateOverlayOnUpdateScript() end },
         { label = "Lock Position & Size",  get = function(d) return d.locked end,              set = function(d, v) d.locked = v; CP:ApplyFriendsOverlayTheme() end },
         { header = "ALERTS" },
+        { label = "Enable Alerts",         get = function(d) return d.notifyEnabled end,       set = function(d, v) d.notifyEnabled = v; if CP.UpdateWidget then CP:UpdateWidget() end; if CP.UpdateMinimapBadge then CP:UpdateMinimapBadge() end; CP:RefreshFriendsOverlay() end },
+        { label = "  Battle.net Friends",  get = function(d) return d.notifyBNet end,          set = function(d, v) d.notifyBNet = v; if CP.UpdateWidget then CP:UpdateWidget() end; if CP.UpdateMinimapBadge then CP:UpdateMinimapBadge() end; CP:RefreshFriendsOverlay() end },
+        { label = "  Watchlist & Added",   get = function(d) return d.notifyListed end,        set = function(d, v) d.notifyListed = v; if CP.UpdateWidget then CP:UpdateWidget() end; if CP.UpdateMinimapBadge then CP:UpdateMinimapBadge() end; CP:RefreshFriendsOverlay() end },
+        { label = "  Everyone Else",       get = function(d) return d.notifyOthers end,        set = function(d, v) d.notifyOthers = v; if CP.UpdateWidget then CP:UpdateWidget() end; if CP.UpdateMinimapBadge then CP:UpdateMinimapBadge() end; CP:RefreshFriendsOverlay() end },
         { label = "VIP Alert in Combat",   get = function(d) return d.vipInCombat end,         set = function(d, v) d.vipInCombat = v end },
         { label = "Online Sound",          get = function(d) return d.onlineSound end,         set = function(d, v) d.onlineSound = v end },
         { header = "ROW DISPLAY" },
@@ -2194,6 +2271,21 @@ local function BuildRowMenu()
         db.watchlist[e.key] = (not db.watchlist[e.key]) and true or nil
         CP:RefreshFriendsOverlay()
     end)
+    rm.btnMute = MakeItem("Mute Alerts", function()
+        local e = rm.entry
+        HideRowMenu()
+        if not e then return end
+        local db = GetDB()
+        local muted = not (db.mutedKeys[e.key] == true)
+        db.mutedKeys[e.key] = muted and true or nil
+        for _, conv in ipairs(GetMatchingConversations(e)) do
+            conv.muted = muted
+        end
+        if CP.UpdateMinimapBadge then CP:UpdateMinimapBadge() end
+        if CP.UpdateWidget then CP:UpdateWidget() end
+        if CP.RefreshUI then CP:RefreshUI() end
+        CP:RefreshFriendsOverlay()
+    end)
 end
 
 ShowRowMenu = function(anchorRow, e)
@@ -2210,14 +2302,17 @@ ShowRowMenu = function(anchorRow, e)
     rm.title:SetText("|cff" .. (t.accentHex or "38BDF8") .. FormatDisplayName(db, e) .. "|r")
     local isWatched = db.watchlist[e.key] == true
     rm.btnWatch.lbl:SetText(isWatched and "Remove from Watchlist" or "Add to Watchlist")
+    local isMuted = db.mutedKeys[e.key] == true
+    rm.btnMute.lbl:SetText(isMuted and "Unmute Alerts" or "Mute Alerts")
 
     local canInvite = e.online and e.inGame and (not e.wowFlavor)
     local items = { rm.btnChat }
     if e.isBNet then items[#items + 1] = rm.btnChars end
     if canInvite then items[#items + 1] = rm.btnInvite end
     items[#items + 1] = rm.btnWatch
+    items[#items + 1] = rm.btnMute
 
-    for _, b in ipairs({ rm.btnChat, rm.btnChars, rm.btnInvite, rm.btnWatch }) do
+    for _, b in ipairs({ rm.btnChat, rm.btnChars, rm.btnInvite, rm.btnWatch, rm.btnMute }) do
         b:Hide()
     end
 

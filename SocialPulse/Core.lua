@@ -389,8 +389,10 @@ function CP:GetTotalUnread()
     local total = 0
     if not SocialPulseDB or not SocialPulseDB.conversations then return 0 end
     for _, conv in pairs(SocialPulseDB.conversations) do
-        if not conv.muted then
-            total = total + (conv.unread or 0)
+        if not conv.muted and (conv.unread or 0) > 0 then
+            if (not self.ShouldNotifyConversation) or self:ShouldNotifyConversation(conv) then
+                total = total + (conv.unread or 0)
+            end
         end
     end
     return total
@@ -1564,9 +1566,11 @@ function CP:ToggleMute(key)
     local conv = key and SocialPulseDB.conversations[key]
     if not conv then return end
     conv.muted = not conv.muted
+    if self.SyncMuteFromConversation then self:SyncMuteFromConversation(conv) end
     if self.RefreshUI then self:RefreshUI() end
     if self.UpdateMinimapBadge then self:UpdateMinimapBadge() end
     if self.UpdateWidget then self:UpdateWidget() end
+    if self.RefreshFriendsOverlay then self:RefreshFriendsOverlay() end
 end
 
 function CP:StripWoWFormatting(text)
@@ -1712,7 +1716,8 @@ function CP:HandleIncoming(dir, sender, msg, isBNet, bnetID, guid, isTest)
             conv.unread = (conv.unread or 0) + 1
         end
 
-        if not conv.muted then
+        local shouldNotify = (not conv.muted) and ((not self.ShouldNotifyConversation) or self:ShouldNotifyConversation(conv))
+        if shouldNotify then
             local isVIP = self.IsConversationWatchlisted and self:IsConversationWatchlisted(conv)
             if self.inCombat then
                 self.combatQueuedCount = self.combatQueuedCount + 1

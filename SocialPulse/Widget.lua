@@ -74,9 +74,11 @@ function CP:GetUnreadSummary()
     local senderCount = 0
     for _, conv in pairs(SocialPulseDB.conversations) do
         if not conv.muted and (conv.unread or 0) > 0 then
-            senderCount = senderCount + 1
-            if not best or (conv.lastTime or 0) > (best.lastTime or 0) then
-                best = conv
+            if (not self.ShouldNotifyConversation) or self:ShouldNotifyConversation(conv) then
+                senderCount = senderCount + 1
+                if not best or (conv.lastTime or 0) > (best.lastTime or 0) then
+                    best = conv
+                end
             end
         end
     end
@@ -205,7 +207,7 @@ function CP:InitWidget()
     f:SetClampedToScreen(true)
     f:EnableMouse(true)
     f:SetMovable(true)
-    f:RegisterForClicks("LeftButtonUp", "RightButtonUp", "MiddleButtonUp")
+    f:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     f:RegisterForDrag("LeftButton")
     widgetFrame = f
     self:RegisterFontRoot(f)
@@ -292,12 +294,12 @@ function CP:InitWidget()
 
     f:SetScript("OnClick", function(_, mouseButton)
         if isDragging then return end
-        if mouseButton == "MiddleButton" then
-            if tipFrame then tipFrame:Hide() end
-            if CP.MarkAllRead then CP:MarkAllRead() end
-            return
-        end
         if mouseButton == "RightButton" then
+            if IsShiftKeyDown() then
+                if tipFrame then tipFrame:Hide() end
+                if CP.MarkAllRead then CP:MarkAllRead() end
+                return
+            end
             if CP.ToggleSettings then CP:ToggleSettings() end
             return
         end
@@ -348,7 +350,9 @@ function CP:InitWidget()
         local unreadList = {}
         for _, conv in pairs(SocialPulseDB.conversations or {}) do
             if not conv.muted and (conv.unread or 0) > 0 then
-                table.insert(unreadList, conv)
+                if (not CP.ShouldNotifyConversation) or CP:ShouldNotifyConversation(conv) then
+                    table.insert(unreadList, conv)
+                end
             end
         end
         table.sort(unreadList, function(a, b) return (a.lastTime or 0) > (b.lastTime or 0) end)
@@ -381,7 +385,7 @@ function CP:InitWidget()
 
         local footerTxt = CP:L("LEFT_CLICK") .. ": " .. CP:L("OPEN_BTN") .. "  •  " .. CP:L("RIGHT_CLICK") .. ": " .. CP:L("SETTINGS")
         if #unreadList > 0 then
-            footerTxt = footerTxt .. "  •  Middle/X: Clear"
+            footerTxt = footerTxt .. "  •  Shift+Right / X: Clear"
         end
         tipFooter:SetText(footerTxt)
         tipFooter:ClearAllPoints()
