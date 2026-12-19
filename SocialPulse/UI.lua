@@ -682,8 +682,11 @@ function CP:ShowWhoPopup(info)
         local closeW = CP:CreateModernBtn(f, 22, 22, "X", function() f:Hide() end)
         closeW:SetPoint("TOPRIGHT", f, "TOPRIGHT", -10, -8)
 
-        ui.whoBtnRunWho = CP:CreateModernBtn(f, 52, 20, "/who", nil, "SecureActionButtonTemplate")
-        ui.whoBtnRunWho:RegisterForClicks("AnyUp")
+        ui.whoBtnRunWho = CP:CreateModernBtn(f, 52, 20, "/who", function()
+            if ui.whoTargetName and CP.QueryServerWho then
+                CP:QueryServerWho(ui.whoTargetName)
+            end
+        end)
         ui.whoBtnRunWho:SetPoint("RIGHT", closeW, "LEFT", -6, 0)
         ui.whoBtnRunWho:Hide()
 
@@ -778,11 +781,9 @@ function CP:ShowWhoPopup(info)
         ui.whoDetails:SetText(table.concat(detailLines, "\n"))
     end
 
-    if ui.whoBtnRunWho and not IsInCombatLock() then
+    if ui.whoBtnRunWho then
         local shortName = self:StripRealm(ui.whoTargetName or info.name or "")
         if info.canRunWho and shortName ~= "" then
-            ui.whoBtnRunWho:SetAttribute("type", "macro")
-            ui.whoBtnRunWho:SetAttribute("macrotext", "/who n-\"" .. shortName .. "\"")
             ui.whoBtnRunWho:Show()
         else
             ui.whoBtnRunWho:Hide()

@@ -703,11 +703,36 @@ function CP:GetCachedConversationInfo(name)
     return nil
 end
 
-function CP:WhoPlayerByName(name)
+function CP:QueryServerWho(name)
     if not name or name == "" then return end
     local short = self:StripRealm(name)
+    self.pendingWhoTarget = short
+    self.pendingWhoFull = name
+    self.pendingWhoTime = GetTime and GetTime() or time()
 
-    -- 1. Instant local lookup (Guild / Party / Raid / Friends) -> 0ms, zero taint!
+    if self.ShowWhoPopup then
+        self:ShowWhoPopup({
+            name = short,
+            fullName = name,
+            searching = true,
+            canRunWho = true,
+        })
+    end
+
+    local query = 'n-"' .. short .. '"'
+    if C_FriendList and C_FriendList.SendWho then
+        if C_FriendList.SetWhoToUi then pcall(C_FriendList.SetWhoToUi, true) end
+        pcall(C_FriendList.SendWho, query)
+    elseif SendWho then
+        if SetWhoToUI then pcall(SetWhoToUI, 1) end
+        pcall(SendWho, query)
+    end
+end
+
+function CP:WhoPlayerByName(name)
+    if not name or name == "" then return end
+
+    -- 1. Instant local lookup (Guild / Party / Raid / Friends) -> 0ms
     local localInfo = self:GetLocalPlayerInfo(name)
     if localInfo then
         if self.ShowWhoPopup then
@@ -716,26 +741,8 @@ function CP:WhoPlayerByName(name)
         return
     end
 
-    -- 2. Never call protected SendWho() directly from untrusted Lua (causes ADDON_ACTION_BLOCKED).
-    -- Show cached SocialPulse metadata immediately + a secure /who macro button inside the Who card,
-    -- and listen for WHO_LIST_UPDATE to fill in live server details when the user clicks /who!
-    self.pendingWhoTarget = short
-    self.pendingWhoFull = name
-    self.pendingWhoTime = GetTime and GetTime() or time()
-
-    local cached = self:GetCachedConversationInfo(name)
-    if self.ShowWhoPopup then
-        if cached then
-            cached.canRunWho = true
-            self:ShowWhoPopup(cached)
-        else
-            self:ShowWhoPopup({
-                name = short,
-                fullName = name,
-                canRunWho = true,
-            })
-        end
-    end
+    -- 2. Trigger live server /who directly from this hardware click
+    self:QueryServerWho(name)
 end
 
 function CP:HandleWhoListUpdate()
@@ -799,14 +806,30 @@ function CP:HandleWhoListUpdate()
     local fallbackFull = self.pendingWhoFull or fallbackName
     self.pendingWhoTarget = nil
 
+    if matched and SocialPulseDB and SocialPulseDB.conversations then
+        local tLow = string.lower(matched.name or "")
+        for _, conv in pairs(SocialPulseDB.conversations) do
+            if conv and (not conv.isBNet) and conv.name and string.lower(self:StripRealm(conv.name)) == tLow then
+                if matched.level and matched.level > 0 then conv.level = matched.level end
+                if matched.classFile then conv.classFile = matched.classFile end
+                if matched.zone and matched.zone ~= "" then conv.zone = matched.zone end
+                conv.online = true
+            end
+        end
+        if self.RefreshUI then self:RefreshUI() end
+        if self.RefreshPopouts then self:RefreshPopouts() end
+    end
+
     if self.ShowWhoPopup then
         if matched then
+            matched.canRunWho = true
             self:ShowWhoPopup(matched)
         else
             self:ShowWhoPopup({
                 name = fallbackName,
                 fullName = fallbackFull,
                 notFound = true,
+                canRunWho = true,
             })
         end
     end
