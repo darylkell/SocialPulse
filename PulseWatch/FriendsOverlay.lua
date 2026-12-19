@@ -34,6 +34,7 @@ local FO_DEFAULTS = {
     linkedChars = {},
     bnetChars = {},
     lastSeen = {},
+    lastPlayed = {},
 }
 
 local fo = {}     -- overlay frame & widget refs
@@ -73,6 +74,7 @@ local function GetDB()
     if type(db.linkedChars) ~= "table" then db.linkedChars = {} end
     if type(db.bnetChars) ~= "table" then db.bnetChars = {} end
     if type(db.lastSeen) ~= "table" then db.lastSeen = {} end
+    if type(db.lastPlayed) ~= "table" then db.lastPlayed = {} end
     return db
 end
 
@@ -733,6 +735,24 @@ local function ScanFriends()
         end
         if e.online then
             db.lastSeen[e.key] = now
+            if e.inGame then
+                db.lastPlayed[e.key] = {
+                    isWow = true,
+                    game = e.wowFlavor and ("WoW (" .. e.wowFlavor .. ")") or "WoW",
+                    charName = e.charName or e.name,
+                    level = e.level,
+                    classFile = e.classFile,
+                    zone = e.zone,
+                    time = now,
+                }
+            elseif e.isOtherGame and e.gameName then
+                db.lastPlayed[e.key] = {
+                    isWow = false,
+                    game = e.gameName,
+                    activity = e.activity,
+                    time = now,
+                }
+            end
         end
 
         -- Keep PulseWatch main window & pop-outs live-synced with friend status/zone/character
@@ -1215,9 +1235,44 @@ local function UpdateOverlayOnUpdateScript()
     fo.frame:SetScript("OnUpdate", needsUpdate and OnOverlayUpdate or nil)
 end
 
+local function FormatWowCharSummary(rec, now)
+    if not rec or not rec.name then return nil end
+    local hex = rec.classFile and CP:GetClassHex(rec.classFile) or "E2E8F0"
+    local s = "|cff" .. hex .. rec.name .. "|r"
+    if rec.level and rec.level > 0 then
+        s = s .. " |cff94A3B8(" .. tostring(rec.level) .. ")|r"
+    end
+    if rec.zone and rec.zone ~= "" then
+        s = s .. " - " .. rec.zone
+    end
+    if rec.lastSeen and rec.lastSeen > 0 and rec.lastSeen <= now then
+        local ago = FormatDuration(now - rec.lastSeen)
+        if ago then s = s .. " |cff788496(" .. ago .. " ago)|r" end
+    end
+    return s
+end
+
+local function GetMostRecentBNetChar(db, bnetKey)
+    local roster = db and bnetKey and db.bnetChars and db.bnetChars[bnetKey]
+    if type(roster) ~= "table" then return nil end
+    local best, bestTime = nil, -1
+    for _, rec in pairs(roster) do
+        if type(rec) == "table" and rec.name then
+            local ts = tonumber(rec.lastSeen) or 0
+            if ts > bestTime then
+                best = rec
+                bestTime = ts
+            end
+        end
+    end
+    return best
+end
+
 local function ShowRowTooltip(btn)
     local e = btn.entry
     if not e then return end
+    local db = GetDB()
+    local now = time()
     GameTooltip:SetOwner(btn, "ANCHOR_NONE")
     GameTooltip:ClearAllPoints()
     local cx = fo.frame and fo.frame:GetCenter()
@@ -1230,7 +1285,7 @@ local function ShowRowTooltip(btn)
     GameTooltip:AddLine(e.name, 1, 1, 1)
     if e.tag then GameTooltip:AddLine(e.tag, 0.51, 0.77, 1) end
     if e.sub and e.sub ~= "" then GameTooltip:AddLine(e.sub, 0.85, 0.88, 0.94) end
-    local durSec = GetStatusDurationSec(GetDB(), e)
+    local durSec = GetStatusDurationSec(db, e)
     local durText = FormatDuration(durSec)
     if durText then
         local kind = GetEntryStatusKind(e)
@@ -1244,6 +1299,56 @@ local function ShowRowTooltip(btn)
             GameTooltip:AddLine("Online for " .. durText, 0.36, 0.88, 0.54)
         end
     end
+
+    -- Last played info when offline, in Battle.net App/Mobile, or in a non-WoW game
+    if db and not e.inGame then
+        local lp = db.lastPlayed and db.lastPlayed[e.key]
+        local lastWowRec = e.isBNet and GetMostRecentBNetChar(db, e.key) or nil
+        if not e.isOtherGame then
+            if type(lp) == "table" then
+                if lp.isWow then
+                    local sum = FormatWowCharSummary({
+                        name = lp.charName,
+                        level = lp.level,
+                        classFile = lp.classFile,
+                        zone = lp.zone,
+                        lastSeen = lp.time,
+                    }, now)
+                    if sum then
+                        local prefix = (lp.game and lp.game ~= "WoW") and (lp.game .. " · ") or ""
+                        GameTooltip:AddLine("|cff94A3B8Last played:|r " .. prefix .. sum, 0.85, 0.88, 0.94, true)
+                    end
+                else
+                    local gameStr = "|cff7DD3FC" .. tostring(lp.game or "Game") .. "|r"
+                    if lp.activity and lp.activity ~= "" then
+                        gameStr = gameStr .. " - " .. lp.activity
+                    end
+                    if lp.time and lp.time > 0 and lp.time <= now then
+                        local ago = FormatDuration(now - lp.time)
+                        if ago then gameStr = gameStr .. " |cff788496(" .. ago .. " ago)|r" end
+                    end
+                    GameTooltip:AddLine("|cff94A3B8Last played:|r " .. gameStr, 0.85, 0.88, 0.94, true)
+                    if lastWowRec then
+                        local wsum = FormatWowCharSummary(lastWowRec, now)
+                        if wsum then
+                            GameTooltip:AddLine("|cff94A3B8Last WoW char:|r " .. wsum, 0.85, 0.88, 0.94, true)
+                        end
+                    end
+                end
+            elseif lastWowRec then
+                local wsum = FormatWowCharSummary(lastWowRec, now)
+                if wsum then
+                    GameTooltip:AddLine("|cff94A3B8Last played:|r " .. wsum, 0.85, 0.88, 0.94, true)
+                end
+            end
+        elseif lastWowRec then
+            local wsum = FormatWowCharSummary(lastWowRec, now)
+            if wsum then
+                GameTooltip:AddLine("|cff94A3B8Last WoW char:|r " .. wsum, 0.85, 0.88, 0.94, true)
+            end
+        end
+    end
+
     if e.hiddenOnline then GameTooltip:AddLine("Appearing offline on Battle.net", 1, 0.65, 0.2) end
     if e.note then GameTooltip:AddLine(e.note, 1, 0.82, 0, true) end
 
