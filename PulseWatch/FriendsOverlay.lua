@@ -888,6 +888,7 @@ local function RenderBNetCharsPopup()
         local c = list[i + bc.offset]
         if c then
             row.ck = c.ck
+            row.charName = c.name
             row.zebra:SetShown(i % 2 == 0)
 
             local tc = c.classFile and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[c.classFile] or nil
@@ -924,6 +925,7 @@ local function RenderBNetCharsPopup()
             row:Show()
         else
             row.ck = nil
+            row.charName = nil
             row:Hide()
         end
     end
@@ -934,7 +936,7 @@ local function BuildBNetCharsPopup()
     local f = CreateFrame("Frame", "PulseWatchBNetCharsFrame", UIParent, "BackdropTemplate")
     f:SetSize(410, 294)
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
-    f:SetFrameStrata("FULLSCREEN_DIALOG")
+    f:SetFrameStrata("DIALOG")
     f:SetClampedToScreen(true)
     f:SetMovable(true)
     f:EnableMouse(true)
@@ -1019,14 +1021,32 @@ local function BuildBNetCharsPopup()
 
         row.delBtn = CP:CreateModernBtn(row, 18, 16, "X", function()
             if not (row.ck and bc.bnetKey) then return end
-            local db = GetDB()
-            if db.bnetChars[bc.bnetKey] then
-                db.bnetChars[bc.bnetKey][row.ck] = nil
+            if StaticPopupDialogs and StaticPopup_Show then
+                StaticPopupDialogs["PULSEWATCH_DELETE_BNET_CHAR"] = StaticPopupDialogs["PULSEWATCH_DELETE_BNET_CHAR"] or {
+                    text = "Remove \"%s\" from known characters?",
+                    button1 = OKAY or "OK",
+                    button2 = CANCEL or "Cancel",
+                    timeout = 0,
+                    whileDead = true,
+                    hideOnEscape = true,
+                    preferredIndex = 3,
+                    OnAccept = function(_, data)
+                        if not (data and data.bnetKey and data.ck) then return end
+                        local db = GetDB()
+                        if db and db.bnetChars[data.bnetKey] then
+                            db.bnetChars[data.bnetKey][data.ck] = nil
+                        end
+                        if db and db.linkedChars[data.ck] == data.bnetKey then
+                            db.linkedChars[data.ck] = nil
+                        end
+                        RenderBNetCharsPopup()
+                    end,
+                }
+                StaticPopup_Show("PULSEWATCH_DELETE_BNET_CHAR", row.charName or row.ck:sub(3), nil, {
+                    bnetKey = bc.bnetKey,
+                    ck = row.ck,
+                })
             end
-            if db.linkedChars[row.ck] == bc.bnetKey then
-                db.linkedChars[row.ck] = nil
-            end
-            RenderBNetCharsPopup()
         end)
         row.delBtn:SetPoint("RIGHT", row, "RIGHT", -2, 0)
 
