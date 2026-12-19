@@ -964,6 +964,19 @@ function CP:PlayVIPAlertSound(inCombat)
     return true
 end
 
+function CP:GetBNetZoneByID(bnetID, senderName)
+    local match = FindBNetEntryForConv({ isBNet = true, bnetID = bnetID, name = senderName })
+    if not match then return nil end
+    if match.inGame and match.zone and match.zone ~= "" then
+        return match.zone
+    elseif match.isOtherGame and match.gameName then
+        return match.presence or match.gameName
+    elseif match.online and match.presence then
+        return match.presence
+    end
+    return nil
+end
+
 function CP:GetOnlineBreakdown()
     local stats = { total = 0, wow = 0, otherWow = 0, bnet = 0, games = {} }
     for _, e in ipairs(entries) do

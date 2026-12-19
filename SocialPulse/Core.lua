@@ -5,6 +5,9 @@ CP.activeKey = nil
 CP.lastIncomingKey = nil
 CP.activeTab = "all" -- all | unread | pinned | friends | requests
 CP.activeChannel = "whisper" -- whisper | guild | party | raid
+CP.activeSessionId = { party = nil, raid = nil }
+CP.SESSION_MAX_COUNT = 40
+CP.SESSION_MAX_MSGS = 300
 CP.searchQuery = ""
 CP.channelSearchQuery = ""
 CP.inCombat = false
@@ -144,9 +147,11 @@ local DEFAULTS = {
     showMinimap = true,
     showWidget = true,
     showFriendsOverlay = true,
+    showMsgLocation = true,
     minimapAngle = 232,
     conversations = {},
     channels = {},
+    sessions = {},
 }
 
 function CP:Print(msg)
@@ -373,7 +378,65 @@ function CP:GetOrCreateConversation(name, isBNet, bnetID, guid)
     return conv
 end
 
-function CP:AppendMessage(conv, dir, text, senderName)
+function CP:ResolveSenderZone(dir, sender, isBNet, bnetID)
+    if dir == "out" then
+        local z = (GetRealZoneText and GetRealZoneText()) or (GetZoneText and GetZoneText())
+        if z and not IsSecret(z) and z ~= "" then return z end
+        return nil
+    end
+    if isBNet then
+        if self.GetBNetZoneByID then
+            local bz = self:GetBNetZoneByID(bnetID, sender)
+            if bz and bz ~= "" then return bz end
+        end
+        return nil
+    end
+    if not sender or sender == "" then return nil end
+    local shortLow = string.lower(self:StripRealm(sender))
+
+    -- 1. Check Raid / Party roster (GetRaidRosterInfo returns exact zone for raid & party members)
+    if IsInGroup and IsInGroup() then
+        local n = (GetNumGroupMembers and GetNumGroupMembers()) or 0
+        if GetRaidRosterInfo and n > 0 then
+            for i = 1, n do
+                local okR, rName, _, _, _, _, _, rZone = pcall(GetRaidRosterInfo, i)
+                if okR and rName and not IsSecret(rName) and string.lower(self:StripRealm(rName)) == shortLow then
+                    if rZone and not IsSecret(rZone) and rZone ~= "" then return rZone end
+                    break
+                end
+            end
+        end
+        local prefix = (IsInRaid and IsInRaid()) and "raid" or "party"
+        local limit = (prefix == "raid") and n or 4
+        if C_Map and C_Map.GetBestMapForUnit and C_Map.GetMapInfo then
+            for i = 1, limit do
+                local unit = prefix .. i
+                if UnitExists and UnitExists(unit) then
+                    local uName = UnitName and UnitName(unit)
+                    if uName and not IsSecret(uName) and string.lower(self:StripRealm(uName)) == shortLow then
+                        local okM, mapID = pcall(C_Map.GetBestMapForUnit, unit)
+                        if okM and mapID then
+                            local okI, mapInfo = pcall(C_Map.GetMapInfo, mapID)
+                            if okI and mapInfo and mapInfo.name and mapInfo.name ~= "" then
+                                return mapInfo.name
+                            end
+                        end
+                        break
+                    end
+                end
+            end
+        end
+    end
+
+    -- 2. Friends list & Guild roster
+    local meta = self:LookupPlayerMeta(sender)
+    if meta and meta.zone and meta.zone ~= "" then
+        return meta.zone
+    end
+    return nil
+end
+
+function CP:AppendMessage(conv, dir, text, senderName, zone)
     if not conv or not text or text == "" then return end
     local now = time()
     table.insert(conv.messages, {
@@ -381,6 +444,7 @@ function CP:AppendMessage(conv, dir, text, senderName)
         text = text,
         time = now,
         sender = senderName or (dir == "out" and self:L("YOU") or conv.shortName),
+        zone = (zone and zone ~= "") and zone or nil,
     })
     conv.lastTime = now
 end
@@ -490,7 +554,281 @@ function CP:SelectChannel(chanId)
     if chanId ~= "whisper" and self.channels[chanId] then
         self.channels[chanId].unread = 0
     end
+    if chanId == "party" or chanId == "raid" then
+        self:SyncGroupSessions()
+        local list = self:GetFilteredSessions(chanId, "")
+        local cur = self:GetSessionById(chanId, self.activeSessionId[chanId])
+        if not cur then
+            self.activeSessionId[chanId] = list[1] and list[1].id or nil
+        end
+        local sel = self:GetSessionById(chanId, self.activeSessionId[chanId])
+        if sel then sel.unread = 0 end
+    end
     if self.RefreshUI then self:RefreshUI() end
+end
+
+-- Per-Session Party & Raid History
+local sessionSeq = 0
+
+local function GetCurrentZoneAndInstance()
+    local zone = (GetRealZoneText and GetRealZoneText()) or (GetZoneText and GetZoneText()) or ""
+    if IsSecret(zone) then zone = "" end
+    local inInst = false
+    if IsInInstance then
+        local ok, isInst, instType = pcall(IsInInstance)
+        if ok and isInst and (instType == "party" or instType == "raid" or instType == "pvp" or instType == "arena" or instType == "scenario") then
+            inInst = true
+        end
+    end
+    if zone == "" then zone = "Azeroth" end
+    return zone, inInst
+end
+
+local function SnapshotGroupMembers(chanId)
+    local members = {}
+    local seen = {}
+    if not (IsInGroup and IsInGroup()) then return members end
+    local isRaid = (chanId == "raid") or (IsInRaid and IsInRaid())
+    local count = isRaid and ((GetNumGroupMembers and GetNumGroupMembers()) or 0) or 4
+    local prefix = isRaid and "raid" or "party"
+    for i = 1, count do
+        local unit = prefix .. i
+        if UnitExists and UnitExists(unit) and UnitIsPlayer and UnitIsPlayer(unit) and not (UnitIsUnit and UnitIsUnit(unit, "player")) then
+            local nm = UnitName and UnitName(unit)
+            if nm and not IsSecret(nm) and nm ~= "" and nm ~= (UNKNOWNOBJECT or "Unknown") then
+                local short = CP:StripRealm(nm)
+                local low = string.lower(short)
+                if not seen[low] then
+                    seen[low] = true
+                    members[#members + 1] = short
+                end
+            end
+        end
+    end
+    table.sort(members)
+    return members
+end
+
+local function MergeMembers(dst, src)
+    local seen = {}
+    for _, n in ipairs(dst) do seen[string.lower(n)] = true end
+    for _, n in ipairs(src) do
+        local low = string.lower(n)
+        if not seen[low] then
+            seen[low] = true
+            dst[#dst + 1] = n
+        end
+    end
+end
+
+function CP:GetSessionList(chanId)
+    if not SocialPulseDB then return {} end
+    if type(SocialPulseDB.sessions) ~= "table" then SocialPulseDB.sessions = {} end
+    if type(SocialPulseDB.sessions[chanId]) ~= "table" then SocialPulseDB.sessions[chanId] = {} end
+    return SocialPulseDB.sessions[chanId]
+end
+
+function CP:GetSessionById(chanId, sid)
+    if not (chanId and sid) then return nil end
+    for _, s in ipairs(self:GetSessionList(chanId)) do
+        if s and s.id == sid then return s end
+    end
+    return nil
+end
+
+function CP:GetActiveSession(chanId)
+    for _, s in ipairs(self:GetSessionList(chanId)) do
+        if s and s.active then return s end
+    end
+    return nil
+end
+
+function CP:EnforceSessionCap(chanId)
+    local list = self:GetSessionList(chanId)
+    local unpinned = 0
+    for _, s in ipairs(list) do
+        if s and (not s.pinned) and (not s.active) then
+            unpinned = unpinned + 1
+        end
+    end
+    while unpinned > (self.SESSION_MAX_COUNT or 40) do
+        local oldestIdx, oldestTime = nil, math.huge
+        for idx, s in ipairs(list) do
+            if s and (not s.pinned) and (not s.active) then
+                local lt = tonumber(s.lastTime or s.startedAt) or 0
+                if lt < oldestTime then
+                    oldestTime = lt
+                    oldestIdx = idx
+                end
+            end
+        end
+        if not oldestIdx then break end
+        local rem = table.remove(list, oldestIdx)
+        if rem and self.activeSessionId[chanId] == rem.id then
+            self.activeSessionId[chanId] = nil
+        end
+        unpinned = unpinned - 1
+    end
+end
+
+function CP:SyncGroupSessions()
+    if not SocialPulseDB then return end
+    local inRaid = (IsInRaid and IsInRaid()) and true or false
+    local inParty = (not inRaid) and self:IsChannelAvailable("party")
+    local zone, inInst = GetCurrentZoneAndInstance()
+    local now = time()
+
+    for _, chanId in ipairs({ "party", "raid" }) do
+        local list = self:GetSessionList(chanId)
+        local isNowIn = (chanId == "raid") and inRaid or inParty
+        local active = self:GetActiveSession(chanId)
+
+        if isNowIn then
+            local curMembers = SnapshotGroupMembers(chanId)
+            if not active then
+                sessionSeq = sessionSeq + 1
+                active = {
+                    id = chanId .. ":" .. tostring(now) .. ":" .. tostring(sessionSeq),
+                    chanId = chanId,
+                    startedAt = now,
+                    lastTime = now,
+                    zone = zone,
+                    inInstance = inInst,
+                    members = curMembers,
+                    active = true,
+                    pinned = false,
+                    unread = 0,
+                    messages = {},
+                }
+                table.insert(list, 1, active)
+                if not self.activeSessionId[chanId] then
+                    self.activeSessionId[chanId] = active.id
+                end
+            else
+                MergeMembers(active.members, curMembers)
+                if inInst and (not active.inInstance or active.zone ~= zone) then
+                    active.zone = zone
+                    active.inInstance = true
+                elseif (not active.zone or active.zone == "" or active.zone == "Azeroth") and zone ~= "" then
+                    active.zone = zone
+                end
+            end
+        elseif active then
+            active.active = false
+            if not active.messages or #active.messages == 0 then
+                for idx, s in ipairs(list) do
+                    if s == active then
+                        table.remove(list, idx)
+                        break
+                    end
+                end
+                if self.activeSessionId[chanId] == active.id then
+                    self.activeSessionId[chanId] = list[1] and list[1].id or nil
+                end
+            else
+                self:EnforceSessionCap(chanId)
+            end
+        end
+    end
+end
+
+function CP:GetFilteredSessions(chanId, query)
+    local list = self:GetSessionList(chanId)
+    local q = string.lower(tostring(query or "")):gsub("^%s+", ""):gsub("%s+$", "")
+    local out = {}
+    for _, s in ipairs(list) do
+        if s then
+            local pass = (q == "")
+            if not pass then
+                if s.zone and string.find(string.lower(s.zone), q, 1, true) then pass = true end
+                if not pass and type(s.members) == "table" then
+                    for _, mn in ipairs(s.members) do
+                        if string.find(string.lower(mn), q, 1, true) then pass = true break end
+                    end
+                end
+                if not pass and type(s.messages) == "table" then
+                    for i = #s.messages, 1, -1 do
+                        local m = s.messages[i]
+                        if m and ((m.text and string.find(string.lower(m.text), q, 1, true))
+                            or (m.sender and string.find(string.lower(m.sender), q, 1, true))) then
+                            pass = true
+                            break
+                        end
+                    end
+                end
+            end
+            if pass then out[#out + 1] = s end
+        end
+    end
+    table.sort(out, function(a, b)
+        if (a.active and true or false) ~= (b.active and true or false) then
+            return a.active == true
+        end
+        if (a.pinned and true or false) ~= (b.pinned and true or false) then
+            return a.pinned == true
+        end
+        return (a.lastTime or a.startedAt or 0) > (b.lastTime or b.startedAt or 0)
+    end)
+    return out
+end
+
+function CP:SelectSession(chanId, sid)
+    if not (chanId and sid) then return end
+    local s = self:GetSessionById(chanId, sid)
+    if not s then return end
+    self.activeSessionId[chanId] = sid
+    s.unread = 0
+    if self.channels[chanId] then self.channels[chanId].unread = 0 end
+    if self.RefreshUI then self:RefreshUI() end
+end
+
+function CP:TogglePinSession(chanId, sid)
+    local s = self:GetSessionById(chanId, sid)
+    if not s then return end
+    s.pinned = not s.pinned
+    if self.RefreshUI then self:RefreshUI() end
+end
+
+function CP:ClearSession(chanId, sid)
+    local s = self:GetSessionById(chanId, sid)
+    if not s then return end
+    s.messages = {}
+    s.unread = 0
+    if self.RefreshUI then self:RefreshUI() end
+end
+
+function CP:DeleteSession(chanId, sid)
+    local list = self:GetSessionList(chanId)
+    for idx, s in ipairs(list) do
+        if s and s.id == sid then
+            if s.active then
+                s.messages = {}
+                s.unread = 0
+            else
+                table.remove(list, idx)
+                if self.activeSessionId[chanId] == sid then
+                    self.activeSessionId[chanId] = list[1] and list[1].id or nil
+                end
+            end
+            break
+        end
+    end
+    if self.RefreshUI then self:RefreshUI() end
+end
+
+function CP:FormatSessionExport(chanId, sid)
+    local s = self:GetSessionById(chanId, sid)
+    if not s or not s.messages or #s.messages == 0 then return "" end
+    local showLoc = SocialPulseDB and SocialPulseDB.showMsgLocation == true
+    local lines = {}
+    for i = 1, #s.messages do
+        local m = s.messages[i]
+        local ts = m.time and date("%Y-%m-%d %H:%M", m.time) or ""
+        local who = (m.dir == "out") and self:L("YOU") or (m.sender or "?")
+        local loc = (showLoc and m.zone and m.zone ~= "") and (" [" .. m.zone .. "]") or ""
+        table.insert(lines, string.format("[%s] %s%s: %s", ts, who, loc, self:StripWoWFormatting(m.text)))
+    end
+    return table.concat(lines, "\n")
 end
 
 function CP:ClearChannel(chanId)
@@ -504,12 +842,14 @@ end
 function CP:FormatChannelExport(chanId)
     local ch = chanId and self.channels[chanId]
     if not ch or not ch.messages or #ch.messages == 0 then return "" end
+    local showLoc = SocialPulseDB and SocialPulseDB.showMsgLocation == true
     local lines = {}
     for i = 1, #ch.messages do
         local m = ch.messages[i]
         local ts = m.time and date("%Y-%m-%d %H:%M", m.time) or ""
         local who = (m.dir == "out") and self:L("YOU") or (m.sender or "?")
-        table.insert(lines, string.format("[%s] %s: %s", ts, who, self:StripWoWFormatting(m.text)))
+        local loc = (showLoc and m.zone and m.zone ~= "") and (" [" .. m.zone .. "]") or ""
+        table.insert(lines, string.format("[%s] %s%s: %s", ts, who, loc, self:StripWoWFormatting(m.text)))
     end
     return table.concat(lines, "\n")
 end
@@ -547,24 +887,72 @@ function CP:HandleChannelMessage(chanId, sender, msg, guid, tag)
         end
     end
 
-    table.insert(ch.messages, {
-        dir = isSelf and "out" or "in",
+    local dir = isSelf and "out" or "in"
+    local senderZone = self:ResolveSenderZone(dir, sender, false, nil)
+    local msgObj = {
+        dir = dir,
         text = msg,
         time = time(),
         sender = isSelf and self:L("YOU") or shortSender,
         fullSender = isSelf and nil or sender,
         classFile = classFile,
         tag = tag,
-    })
-    if #ch.messages > 500 then
-        table.remove(ch.messages, 1)
-    end
+        zone = senderZone,
+    }
 
-    if not isSelf then
-        local mainVisible = self.mainFrame and self.mainFrame:IsShown()
-        local isViewingThis = mainVisible and (self.activeChannel == chanId)
-        if not isViewingThis then
-            ch.unread = (ch.unread or 0) + 1
+    if chanId == "party" or chanId == "raid" then
+        self:SyncGroupSessions()
+        local sess = self:GetActiveSession(chanId)
+        if not sess then
+            local z, inInst = GetCurrentZoneAndInstance()
+            sessionSeq = sessionSeq + 1
+            sess = {
+                id = chanId .. ":" .. tostring(msgObj.time) .. ":" .. tostring(sessionSeq),
+                chanId = chanId,
+                startedAt = msgObj.time,
+                lastTime = msgObj.time,
+                zone = z,
+                inInstance = inInst,
+                members = SnapshotGroupMembers(chanId),
+                active = true,
+                pinned = false,
+                unread = 0,
+                messages = {},
+            }
+            table.insert(self:GetSessionList(chanId), 1, sess)
+        end
+        if not isSelf and shortSender ~= "" then
+            MergeMembers(sess.members, { shortSender })
+        end
+        table.insert(sess.messages, msgObj)
+        if #sess.messages > (self.SESSION_MAX_MSGS or 300) then
+            table.remove(sess.messages, 1)
+        end
+        sess.lastTime = msgObj.time
+        if not self.activeSessionId[chanId] then
+            self.activeSessionId[chanId] = sess.id
+        end
+
+        if not isSelf then
+            local mainVisible = self.mainFrame and self.mainFrame:IsShown()
+            local isViewingThis = mainVisible and (self.activeChannel == chanId) and (self.activeSessionId[chanId] == sess.id)
+            if not isViewingThis then
+                sess.unread = (sess.unread or 0) + 1
+                ch.unread = (ch.unread or 0) + 1
+            end
+        end
+    else
+        table.insert(ch.messages, msgObj)
+        if #ch.messages > 500 then
+            table.remove(ch.messages, 1)
+        end
+
+        if not isSelf then
+            local mainVisible = self.mainFrame and self.mainFrame:IsShown()
+            local isViewingThis = mainVisible and (self.activeChannel == chanId)
+            if not isViewingThis then
+                ch.unread = (ch.unread or 0) + 1
+            end
         end
     end
 
@@ -1421,6 +1809,29 @@ function CP:PruneOldConversations(silent)
             end
         end
     end
+    if SocialPulseDB.sessions then
+        for _, chanId in ipairs({ "party", "raid" }) do
+            local slist = SocialPulseDB.sessions[chanId]
+            if type(slist) == "table" then
+                local kept = {}
+                for i = 1, #slist do
+                    local s = slist[i]
+                    if s then
+                        local lt = tonumber(s.lastTime or s.startedAt) or 0
+                        if s.active or s.pinned or lt == 0 or lt >= cutoff then
+                            kept[#kept + 1] = s
+                        else
+                            if self.activeSessionId[chanId] == s.id then
+                                self.activeSessionId[chanId] = nil
+                            end
+                            removed = removed + 1
+                        end
+                    end
+                end
+                SocialPulseDB.sessions[chanId] = kept
+            end
+        end
+    end
     if removed > 0 then
         if self.RefreshUI then self:RefreshUI() end
         if self.UpdateMinimapBadge then self:UpdateMinimapBadge() end
@@ -1627,12 +2038,14 @@ end
 function CP:FormatConversationExport(key)
     local conv = key and SocialPulseDB.conversations[key]
     if not conv or not conv.messages or #conv.messages == 0 then return "" end
+    local showLoc = SocialPulseDB and SocialPulseDB.showMsgLocation == true
     local lines = {}
     for i = 1, #conv.messages do
         local m = conv.messages[i]
         local ts = m.time and date("%Y-%m-%d %H:%M", m.time) or ""
         local who = (m.dir == "out") and self:L("YOU") or (m.sender or conv.shortName or conv.name)
-        table.insert(lines, string.format("[%s] %s: %s", ts, who, self:StripWoWFormatting(m.text)))
+        local loc = (showLoc and m.zone and m.zone ~= "") and (" [" .. m.zone .. "]") or ""
+        table.insert(lines, string.format("[%s] %s%s: %s", ts, who, loc, self:StripWoWFormatting(m.text)))
     end
     return table.concat(lines, "\n")
 end
@@ -1743,7 +2156,8 @@ function CP:HandleIncoming(dir, sender, msg, isBNet, bnetID, guid, isTest)
         conv.isRequest = false
     end
 
-    self:AppendMessage(conv, dir, msg, dir == "out" and self:L("YOU") or conv.shortName)
+    local msgZone = isTest and (dir == "in" and "Stormwind City" or self:ResolveSenderZone("out")) or self:ResolveSenderZone(dir, sender, isBNet, bnetID)
+    self:AppendMessage(conv, dir, msg, dir == "out" and self:L("YOU") or conv.shortName, msgZone)
 
     if dir == "in" then
         self.lastIncomingKey = conv.key
@@ -1828,6 +2242,8 @@ pcall(eventFrame.RegisterEvent, eventFrame, "CHAT_MSG_INSTANCE_CHAT")
 pcall(eventFrame.RegisterEvent, eventFrame, "CHAT_MSG_INSTANCE_CHAT_LEADER")
 pcall(eventFrame.RegisterEvent, eventFrame, "GROUP_ROSTER_UPDATE")
 pcall(eventFrame.RegisterEvent, eventFrame, "PLAYER_GUILD_UPDATE")
+pcall(eventFrame.RegisterEvent, eventFrame, "PLAYER_ENTERING_WORLD")
+pcall(eventFrame.RegisterEvent, eventFrame, "ZONE_CHANGED_NEW_AREA")
 pcall(eventFrame.RegisterEvent, eventFrame, "WHO_LIST_UPDATE")
 eventFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
 eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
@@ -1868,6 +2284,32 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
             end
         end
         CP.channels = SocialPulseDB.channels
+
+        -- Initialize Party / Raid per-session history & migrate any legacy flat messages
+        if type(SocialPulseDB.sessions) ~= "table" then SocialPulseDB.sessions = {} end
+        for _, cid in ipairs({ "party", "raid" }) do
+            if type(SocialPulseDB.sessions[cid]) ~= "table" then SocialPulseDB.sessions[cid] = {} end
+            local legacy = SocialPulseDB.channels[cid] and SocialPulseDB.channels[cid].messages
+            if legacy and #legacy > 0 and #SocialPulseDB.sessions[cid] == 0 then
+                local firstT = legacy[1].time or time()
+                local lastT = legacy[#legacy].time or firstT
+                table.insert(SocialPulseDB.sessions[cid], {
+                    id = cid .. ":legacy",
+                    chanId = cid,
+                    startedAt = firstT,
+                    lastTime = lastT,
+                    zone = "Previous History",
+                    inInstance = false,
+                    members = {},
+                    active = false,
+                    pinned = false,
+                    unread = 0,
+                    messages = legacy,
+                })
+                SocialPulseDB.channels[cid].messages = {}
+            end
+        end
+        CP:SyncGroupSessions()
 
         if CP.PruneOldConversations then CP:PruneOldConversations(true) end
         if CP.InitUI then CP:InitUI() end
@@ -1956,7 +2398,13 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
         local tag = (event == "CHAT_MSG_INSTANCE_CHAT_LEADER") and "L" or nil
         CP:HandleChannelMessage(targetChan, sender, msg, guid, tag)
 
-    elseif event == "GROUP_ROSTER_UPDATE" or event == "PLAYER_GUILD_UPDATE" then
+    elseif event == "GROUP_ROSTER_UPDATE" or event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then
+        CP:SyncGroupSessions()
+        if CP.mainFrame and CP.mainFrame:IsShown() and CP.activeChannel ~= "whisper" and CP.RefreshUI then
+            CP:RefreshUI()
+        end
+
+    elseif event == "PLAYER_GUILD_UPDATE" then
         if CP.mainFrame and CP.mainFrame:IsShown() and CP.activeChannel ~= "whisper" and CP.RefreshUI then
             CP:RefreshUI()
         end

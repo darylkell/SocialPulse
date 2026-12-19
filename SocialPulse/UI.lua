@@ -1012,25 +1012,31 @@ local function FormatCompactFeedGroup(g, conv, isChannel, activeQ, theme)
         tagPrefix = "|cff40C0FF[O]|r "
     end
 
+    local showLoc = SocialPulseDB and SocialPulseDB.showMsgLocation == true
     local dispLines = {}
     local rawLines = {}
     local prevHM = nil
+    local prevZone = nil
     for idx, m in ipairs(g.items) do
         local raw = m.text or ""
         table.insert(rawLines, raw)
         local disp = CP:FormatMessageForDisplay(raw, activeQ)
         local curHM = m.time and date("%H:%M", m.time) or ""
+        local curZone = (showLoc and m.zone and m.zone ~= "") and m.zone or nil
         if idx == 1 then
             local ts = curHM ~= "" and ("|cff64748B" .. curHM .. "|r  ") or ""
-            table.insert(dispLines, ts .. tagPrefix .. "|cff" .. nameHex .. senderName .. ":|r  |cffF1F5F9" .. disp .. "|r")
+            local locTag = curZone and (" |cff64748B[" .. curZone .. "]|r") or ""
+            table.insert(dispLines, ts .. tagPrefix .. "|cff" .. nameHex .. senderName .. "|r" .. locTag .. "|cff" .. nameHex .. ":|r  |cffF1F5F9" .. disp .. "|r")
         else
+            local locInline = (curZone and curZone ~= prevZone) and ("|cff64748B[" .. curZone .. "]|r ") or ""
             if curHM ~= "" and curHM ~= prevHM then
-                table.insert(dispLines, "|cff64748B" .. curHM .. "|r  |cff475569›|r |cffE2E8F0" .. disp .. "|r")
+                table.insert(dispLines, "|cff64748B" .. curHM .. "|r  |cff475569›|r " .. locInline .. "|cffE2E8F0" .. disp .. "|r")
             else
-                table.insert(dispLines, "        |cff475569›|r |cffE2E8F0" .. disp .. "|r")
+                table.insert(dispLines, "        |cff475569›|r " .. locInline .. "|cffE2E8F0" .. disp .. "|r")
             end
         end
         prevHM = curHM
+        prevZone = curZone
     end
     return table.concat(dispLines, "\n"), table.concat(rawLines, "\n"), senderName
 end
@@ -1222,7 +1228,198 @@ function CP:RefreshUI()
         end
     end
 
-    -- Branch: Channel Mode (Guild / Party / Raid) -> hide sidebar, full-width chat pane
+    if ui.chkShowLoc then
+        local on = (SocialPulseDB == nil) or (SocialPulseDB.showMsgLocation ~= false)
+        ui.chkShowLoc.check:SetShown(on)
+        ui.chkShowLoc.check:SetColorTexture(t.accent[1], t.accent[2], t.accent[3], 0.95)
+        ui.chkShowLoc:SetBackdropColor(t.surface[1], t.surface[2], t.surface[3], 0.95)
+        ui.chkShowLoc:SetBackdropBorderColor(t.btnBorder[1], t.btnBorder[2], t.btnBorder[3], 0.85)
+    end
+
+    -- Branch A: Per-Session Channel Mode (Party / Raid) -> reuse left sidebar for session history!
+    if self.activeChannel == "party" or self.activeChannel == "raid" then
+        local chanId = self.activeChannel
+        local ch = self.channels[chanId]
+        local meta = self.CHANNEL_META[chanId]
+        local avail = self:IsChannelAvailable(chanId)
+
+        ui.sidebarFrame:Show()
+        ui.vertDivider:Show()
+        for _, tb in ipairs(ui.tabButtons) do tb:Hide() end
+
+        ui.chatPane:ClearAllPoints()
+        ui.chatPane:SetPoint("TOPLEFT", ui.sidebarFrame, "TOPRIGHT", 14, 0)
+        ui.chatPane:SetPoint("BOTTOMRIGHT", ui.mainFrame, "BOTTOMRIGHT", -14, 42)
+        if ui.chanSearchBox then ui.chanSearchBox:Hide() end
+
+        local sessions = self:GetFilteredSessions(chanId, self.searchQuery)
+        local activeSess = self:GetSessionById(chanId, self.activeSessionId[chanId])
+        if not activeSess and sessions[1] then
+            activeSess = sessions[1]
+            self.activeSessionId[chanId] = activeSess.id
+        end
+
+        local sideH = ui.sidebarFrame:GetHeight() or 394
+        local visibleRows = math.max(3, math.min(ui.MAX_CONV_POOL, math.floor((sideH - 42) / 48)))
+        ui.MAX_CONV_ROWS = visibleRows
+        local maxOffset = math.max(0, #sessions - visibleRows)
+        if ui.convScrollOffset > maxOffset then ui.convScrollOffset = maxOffset end
+        if ui.convScrollOffset < 0 then ui.convScrollOffset = 0 end
+
+        for i = 1, #ui.convRows do
+            local row = ui.convRows[i]
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", ui.sidebarFrame, "TOPLEFT", 4, -38 - (i - 1) * 48)
+            local sess = (i <= visibleRows) and sessions[i + ui.convScrollOffset] or nil
+            if sess then
+                row._cpKey = nil
+                row._cpSessionId = sess.id
+                row._cpSessionChan = chanId
+                local isSel = activeSess and (sess.id == activeSess.id)
+                local bOff = t.borderless and true or false
+                if isSel then
+                    self:ApplyCardSkin(row, t.bubbleOut[1] * 0.95, t.bubbleOut[2] * 0.95, t.bubbleOut[3] * 0.95, 0.72, t.accent[1], t.accent[2], t.accent[3], bOff and 0 or 0.92)
+                else
+                    self:ApplyCardSkin(row, t.btnBg[1] * 0.95, t.btnBg[2] * 0.95, t.btnBg[3] * 0.95, 0.56, 0.80, 0.86, 0.98, bOff and 0 or 0.20)
+                end
+                if row.avatar then
+                    row.avatar:SetClass(nil, sess.active == true)
+                end
+
+                local prefix = ""
+                if sess.pinned then prefix = "|cffFFD700[*]|r " end
+                if sess.active then prefix = prefix .. "|cff22C55E[LIVE]|r " end
+                row.name:SetText(prefix .. "|cff" .. (meta and meta.hex or "AAAAFF") .. (sess.zone or "Session") .. "|r")
+
+                local memTxt = (type(sess.members) == "table" and #sess.members > 0) and table.concat(sess.members, ", ") or ""
+                local cntTxt = tostring(#(sess.messages or {})) .. " msg" .. ((#(sess.messages or {}) == 1) and "" or "s")
+                local prevStr = (memTxt ~= "") and (memTxt .. " • " .. cntTxt) or cntTxt
+                if #prevStr > 26 then prevStr = string.sub(prevStr, 1, 25) .. "…" end
+                row.preview:SetText(prevStr)
+                row.time:SetText(FormatSidebarTime(sess.lastTime or sess.startedAt))
+
+                if (sess.unread or 0) > 0 then
+                    row.badge:Show()
+                    row.badgeText:SetText(tostring(sess.unread))
+                    row.badgeBg:SetVertexColor(t.accent[1], t.accent[2], t.accent[3], 0.96)
+                else
+                    row.badge:Hide()
+                end
+                row:Show()
+            else
+                row._cpKey = nil
+                row._cpSessionId = nil
+                row._cpSessionChan = nil
+                row:Hide()
+            end
+        end
+
+        if #sessions == 0 then
+            ui.sidebarFrame.emptyText:SetText("No saved " .. chanId .. " sessions yet.")
+            ui.sidebarFrame.emptyText:Show()
+        else
+            ui.sidebarFrame.emptyText:Hide()
+        end
+
+        ui.headerBar:Show()
+        ui.headerBar:SetHeight(48)
+        ui.headerAvatar:Hide()
+        ui.headerNote:Hide()
+        ui.requestBar:Hide()
+
+        ui.btnInvite:Hide()
+        ui.btnWho:Hide()
+        if ui.btnTrade then ui.btnTrade:Hide() end
+        ui.btnMute:Hide()
+        ui.btnNote:Hide()
+        if ui.btnPopout then ui.btnPopout:Hide() end
+        if ui.headerClickBtn then ui.headerClickBtn:Hide() end
+        ui.btnCopyLog:Show()
+        ui.btnClear:Show()
+
+        if activeSess then
+            ui.btnPin:Show()
+            ui.btnPin:ClearAllPoints()
+            ui.btnPin:SetWidth(46)
+            ui.btnPin:SetPoint("RIGHT", ui.btnCopyLog, "LEFT", -4, 0)
+            ui.btnPin:SetText(activeSess.pinned and self:L("UNPIN") or self:L("PIN"))
+        else
+            ui.btnPin:Hide()
+        end
+
+        ui.headerName:ClearAllPoints()
+        ui.headerName:SetPoint("TOPLEFT", ui.headerBar, "TOPLEFT", 12, -8)
+        ui.headerName:SetPoint("TOPRIGHT", ui.headerBar, "TOPRIGHT", -178, -8)
+        ui.headerMeta:ClearAllPoints()
+        ui.headerMeta:SetPoint("TOPLEFT", ui.headerName, "BOTTOMLEFT", 0, -2)
+        ui.headerMeta:SetPoint("TOPRIGHT", ui.headerBar, "TOPRIGHT", -178, -24)
+
+        if activeSess then
+            local liveTag = activeSess.active and "  |cff22C55E[LIVE]|r" or ""
+            local dtStr = activeSess.startedAt and date("%b %d %H:%M", activeSess.startedAt) or ""
+            ui.headerName:SetText("|cff" .. (meta and meta.hex or "AAAAFF") .. (activeSess.zone or "Session") .. "|r" .. liveTag)
+            local mParts = {}
+            if dtStr ~= "" then mParts[#mParts + 1] = dtStr end
+            if type(activeSess.members) == "table" and #activeSess.members > 0 then
+                mParts[#mParts + 1] = table.concat(activeSess.members, ", ")
+            end
+            mParts[#mParts + 1] = tostring(#(activeSess.messages or {})) .. " msgs"
+            ui.headerMeta:SetText("|cff94A3B8" .. table.concat(mParts, "  •  ") .. "|r")
+        else
+            ui.headerName:SetText("|cff" .. (meta and meta.hex or "AAAAFF") .. (meta and self:L(meta.lkey) or chanId) .. "|r")
+            ui.headerMeta:SetText(self:GetChannelStatusText(chanId))
+        end
+
+        self:LayoutTemplateBar()
+        ui.msgScroll:ClearAllPoints()
+        ui.msgScroll:SetPoint("TOPLEFT", ui.headerBar, "BOTTOMLEFT", 0, -6)
+        ui.msgScroll:SetPoint("BOTTOMRIGHT", ui.inputWrap, "TOPRIGHT", -10, 8)
+        ui.msgScrollBar:ClearAllPoints()
+        ui.msgScrollBar:SetPoint("TOPRIGHT", ui.headerBar, "BOTTOMRIGHT", -1, -8)
+        ui.msgScrollBar:SetPoint("BOTTOMRIGHT", ui.inputWrap, "TOPRIGHT", -1, 10)
+
+        local canSendHere = avail and activeSess and activeSess.active
+        if canSendHere then
+            if ui.inputBox.SetEnabled then ui.inputBox:SetEnabled(true)
+            else
+                if ui.inputBox.EnableKeyboard then ui.inputBox:EnableKeyboard(true) end
+                if ui.inputBox.EnableMouse then ui.inputBox:EnableMouse(true) end
+            end
+            ui.sendBtn:Enable()
+            ui.sendBtn:SetAlpha(1.0)
+            if not ui.inputBox:HasFocus() then
+                ui.inputBox:SetText((ch and ch.draft) or "")
+            end
+            UpdateCharCounterDisplay(ui.inputBox:GetText(), ui.charCountText, ui.charCountWrap, 255)
+            ui.inputPlaceholder:SetText(string.format(self:L("CHAN_INPUT_PLACEHOLDER"), meta and self:L(meta.lkey) or chanId))
+            ui.inputPlaceholder:SetShown((ui.inputBox:GetText() or "") == "")
+        else
+            if ui.inputBox:HasFocus() then ui.inputBox:ClearFocus() end
+            ui.inputBox:SetText("")
+            UpdateCharCounterDisplay("", ui.charCountText, ui.charCountWrap, 255)
+            if ui.inputBox.SetEnabled then ui.inputBox:SetEnabled(false)
+            else
+                if ui.inputBox.EnableKeyboard then ui.inputBox:EnableKeyboard(false) end
+                if ui.inputBox.EnableMouse then ui.inputBox:EnableMouse(false) end
+            end
+            ui.sendBtn:Disable()
+            ui.sendBtn:SetAlpha(0.45)
+            if activeSess and not activeSess.active then
+                ui.inputPlaceholder:SetText("Archived session (read-only)")
+            else
+                local notKey = (chanId == "party") and "NOT_IN_PARTY" or "NOT_IN_RAID"
+                ui.inputPlaceholder:SetText(self:L(notKey))
+            end
+            ui.inputPlaceholder:Show()
+        end
+
+        local emptyMsg = (activeSess and ("No messages in this " .. chanId .. " session."))
+            or self:L((chanId == "party") and "NOT_IN_PARTY" or "NOT_IN_RAID")
+        RenderMessages(activeSess, true, emptyMsg)
+        return
+    end
+
+    -- Branch B: Guild Channel Mode -> full-width single feed
     if self.activeChannel ~= "whisper" then
         local chanId = self.activeChannel
         local ch = self.channels[chanId]
@@ -1319,6 +1516,7 @@ function CP:RefreshUI()
     -- Whisper Mode -> show sidebar + right chat pane
     ui.sidebarFrame:Show()
     ui.vertDivider:Show()
+    for _, tb in ipairs(ui.tabButtons) do tb:Show() end
     ui.chatPane:ClearAllPoints()
     ui.chatPane:SetPoint("TOPLEFT", ui.sidebarFrame, "TOPRIGHT", 14, 0)
     ui.chatPane:SetPoint("BOTTOMRIGHT", ui.mainFrame, "BOTTOMRIGHT", -14, 42)
@@ -1390,6 +1588,10 @@ function CP:RefreshUI()
 
     for i = 1, #ui.convRows do
         local row = ui.convRows[i]
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", ui.sidebarFrame, "TOPLEFT", 4, -84 - (i - 1) * 48)
+        row._cpSessionId = nil
+        row._cpSessionChan = nil
         local conv = (i <= visibleRows) and list[i + ui.convScrollOffset] or nil
         if conv then
             row._cpKey = conv.key
@@ -1894,6 +2096,38 @@ function CP:InitUI()
         GameTooltip:Hide()
     end)
 
+    -- Show Sender Location checkbox right on the main chat title bar
+    local locChk = CreateFrame("CheckButton", nil, f, "BackdropTemplate")
+    locChk:SetSize(14, 14)
+    locChk:SetPoint("RIGHT", ui.btnFontDec, "LEFT", -34, 0)
+    locChk:SetBackdrop(BACKDROP_DARK)
+    locChk:SetBackdropColor(0.08, 0.09, 0.13, 0.95)
+    locChk:SetBackdropBorderColor(0.35, 0.40, 0.50, 0.85)
+    locChk.check = locChk:CreateTexture(nil, "OVERLAY")
+    locChk.check:SetPoint("TOPLEFT", locChk, "TOPLEFT", 2.5, -2.5)
+    locChk.check:SetPoint("BOTTOMRIGHT", locChk, "BOTTOMRIGHT", -2.5, 2.5)
+    locChk.check:SetColorTexture(0.22, 0.74, 0.97, 0.95)
+    locChk.lbl = locChk:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    locChk.lbl:SetPoint("LEFT", locChk, "RIGHT", 4, 0)
+    locChk.lbl:SetText("Loc")
+    locChk.lbl:SetTextColor(0.84, 0.88, 0.95)
+    self:TrackFont(locChk.lbl, 10)
+    locChk:SetHitRectInsets(0, -28, -4, -4)
+    locChk:SetScript("OnClick", function()
+        if not SocialPulseDB then return end
+        SocialPulseDB.showMsgLocation = not (SocialPulseDB.showMsgLocation ~= false)
+        CP:RefreshUI()
+        if CP.RefreshPopouts then CP:RefreshPopouts() end
+    end)
+    locChk:SetScript("OnEnter", function(selfBtn)
+        GameTooltip:SetOwner(selfBtn, "ANCHOR_TOP")
+        GameTooltip:SetText("Show Sender Location", 1, 1, 1)
+        GameTooltip:AddLine("Display each person's zone at the time their message was sent (across Whispers, Guild, Party, Raid, and Pop-outs).", 0.78, 0.84, 0.92, true)
+        GameTooltip:Show()
+    end)
+    locChk:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    ui.chkShowLoc = locChk
+
     -- Glowing neon divider beneath title bar
     ui.topDivider = self:CreateGlowDivider(f)
     ui.topDivider:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -32)
@@ -2023,7 +2257,9 @@ function CP:InitUI()
             selfBtn.label:SetTextColor(0.58, 0.64, 0.74)
         end)
         row.delBtn:SetScript("OnClick", function()
-            if row._cpKey then
+            if row._cpSessionId and row._cpSessionChan then
+                CP:DeleteSession(row._cpSessionChan, row._cpSessionId)
+            elseif row._cpKey then
                 CP:DeleteConversation(row._cpKey)
             end
         end)
@@ -2041,6 +2277,14 @@ function CP:InitUI()
         row.badge:Hide()
 
         row:SetScript("OnClick", function(selfRow, btn)
+            if selfRow._cpSessionId and selfRow._cpSessionChan then
+                if btn == "RightButton" then
+                    CP:TogglePinSession(selfRow._cpSessionChan, selfRow._cpSessionId)
+                else
+                    CP:SelectSession(selfRow._cpSessionChan, selfRow._cpSessionId)
+                end
+                return
+            end
             if not selfRow._cpKey then return end
             if btn == "RightButton" then
                 CP:TogglePin(selfRow._cpKey)
@@ -2166,15 +2410,25 @@ function CP:InitUI()
     AttachBtnTip(ui.btnTrade, "Trade", "Initiate trade with this character if they are nearby (in-game characters only).")
 
     ui.btnPin = self:CreateModernBtn(ui.headerBar, 52, 19, self:L("PIN"), function()
-        CP:TogglePin(CP.activeKey)
+        if CP.activeChannel == "party" or CP.activeChannel == "raid" then
+            local sid = CP.activeSessionId and CP.activeSessionId[CP.activeChannel]
+            if sid then CP:TogglePinSession(CP.activeChannel, sid) end
+        else
+            CP:TogglePin(CP.activeKey)
+        end
     end)
     ui.btnPin:SetPoint("LEFT", ui.btnTrade, "RIGHT", 5, 0)
     AttachBtnTip(ui.btnPin,
         function()
+            if CP.activeChannel == "party" or CP.activeChannel == "raid" then
+                local sid = CP.activeSessionId and CP.activeSessionId[CP.activeChannel]
+                local s = sid and CP:GetSessionById(CP.activeChannel, sid)
+                return (s and s.pinned) and "Unpin Session" or "Pin Session"
+            end
             local c = CP.activeKey and SocialPulseDB and SocialPulseDB.conversations[CP.activeKey]
             return (c and c.pinned) and "Unpin Conversation" or "Pin Conversation"
         end,
-        "Keeps this conversation pinned at the top of your sidebar list."
+        "Keeps this chat pinned at the top of your sidebar and protects it from auto-prune and session caps."
     )
 
     ui.btnMute = self:CreateModernBtn(ui.headerBar, 50, 19, self:L("MUTE"), function()
@@ -2204,6 +2458,9 @@ function CP:InitUI()
     ui.btnClear = self:CreateModernBtn(ui.headerBar, 56, 19, self:L("CLEAR_CHAT"), function()
         if CP.activeChannel == "whisper" then
             CP:ClearConversation(CP.activeKey)
+        elseif CP.activeChannel == "party" or CP.activeChannel == "raid" then
+            local sid = CP.activeSessionId and CP.activeSessionId[CP.activeChannel]
+            if sid then CP:ClearSession(CP.activeChannel, sid) end
         else
             CP:ClearChannel(CP.activeChannel)
         end
@@ -2218,6 +2475,12 @@ function CP:InitUI()
             if not conv then return end
             local log = CP:FormatConversationExport(CP.activeKey)
             CP:ShowCopyPopup(log, CP:L("EXPORT_TITLE") .. " (" .. (conv.shortName or conv.name) .. ")", true)
+        elseif CP.activeChannel == "party" or CP.activeChannel == "raid" then
+            local sid = CP.activeSessionId and CP.activeSessionId[CP.activeChannel]
+            local sess = sid and CP:GetSessionById(CP.activeChannel, sid)
+            if not sess then return end
+            local log = CP:FormatSessionExport(CP.activeChannel, sid)
+            CP:ShowCopyPopup(log, CP:L("EXPORT_TITLE") .. " (" .. (sess.zone or CP.activeChannel) .. ")", true)
         else
             local meta = CP.CHANNEL_META[CP.activeChannel]
             local log = CP:FormatChannelExport(CP.activeChannel)
