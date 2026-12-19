@@ -23,6 +23,7 @@ local FO_DEFAULTS = {
     showChar = true,
     showLevel = true,
     showZone = true,
+    showDuration = true,
     preferBattleTag = false,
     transparent = false,
     onlineSound = false,
@@ -31,6 +32,7 @@ local FO_DEFAULTS = {
     watchlist = {},
     manualChars = {},
     linkedChars = {},
+    lastSeen = {},
 }
 
 local fo = {}     -- overlay frame & widget refs
@@ -47,6 +49,7 @@ local scrollOffset = 0
 local onlineCount = 0
 local totalUnread = 0
 local wasOnline = {}
+local statusState = {}
 local readyForOnlineAlerts = false
 local refreshQueued = false
 local hoverElapsed = 0
@@ -66,7 +69,50 @@ local function GetDB()
     if type(db.watchlist) ~= "table" then db.watchlist = {} end
     if type(db.manualChars) ~= "table" then db.manualChars = {} end
     if type(db.linkedChars) ~= "table" then db.linkedChars = {} end
+    if type(db.lastSeen) ~= "table" then db.lastSeen = {} end
     return db
+end
+
+local function FormatDuration(sec)
+    sec = tonumber(sec)
+    if not sec or sec < 0 then return nil end
+    if sec < 60 then return "<1m" end
+    if sec < 3600 then return tostring(math.floor(sec / 60)) .. "m" end
+    if sec < 86400 then return tostring(math.floor(sec / 3600)) .. "h" end
+    if sec < 86400 * 30 then return tostring(math.floor(sec / 86400)) .. "d" end
+    if sec < 86400 * 365 then return tostring(math.floor(sec / (86400 * 30))) .. "mo" end
+    return tostring(math.floor(sec / (86400 * 365))) .. "y"
+end
+
+local function GetEntryStatusKind(e)
+    if not e.online then return "offline" end
+    if e.busy then return "busy" end
+    if e.away then return "away" end
+    return "online"
+end
+
+local function GetStatusDurationSec(db, e)
+    local now = time()
+    if not e.online then
+        if e.offlineElapsed and e.offlineElapsed >= 0 then
+            return e.offlineElapsed
+        end
+        local ts = e.lastOnlineTime
+        if ts and ts > 1000000000 then
+            if ts > 1000000000000 then ts = math.floor(ts / 1000) end
+            if ts <= now then return now - ts end
+        end
+        local seenTs = db and db.lastSeen and db.lastSeen[e.key]
+        if seenTs and seenTs <= now then
+            return now - seenTs
+        end
+        return nil
+    end
+    local st = statusState[e.key]
+    if st and st.observed and st.since and st.since <= now then
+        return now - st.since
+    end
+    return nil
 end
 
 local function Plain(v)
@@ -328,6 +374,7 @@ local function ScanFriends()
                         level = level,
                         zone = area,
                         presence = (not inGame and online) and (SafeStr(g.richPresence) or "Battle.net") or nil,
+                        lastOnlineTime = tonumber(Plain(a.lastOnlineTime)),
                         note = SafeStr(a.note),
                     }
 
@@ -442,13 +489,14 @@ local function ScanFriends()
         end
     end
 
-    -- 3. Guild roster check: reveal linked alts & manually tracked guild characters
+    -- 3. Guild roster check: reveal linked alts, manually tracked guild chars, & offline timestamps
+    local guildOfflineSec = {}
     if IsInGuild and IsInGuild() and GetNumGuildMembers and GetGuildRosterInfo then
         local gCount = tonumber(Plain(GetNumGuildMembers())) or 0
         for i = 1, gCount do
             local gName, _, _, gLevel, gClass, gZone, _, _, gOnline, _, gToken = GetGuildRosterInfo(i)
+            local ck, short = CharKey(gName)
             if Plain(gOnline) == true then
-                local ck, short = CharKey(gName)
                 local owner = OwnerOf(ck, short)
                 if owner and not owner.inGame then
                     owner.online = true
@@ -484,6 +532,11 @@ local function ScanFriends()
                     seen[ck] = true
                     list[#list + 1] = e
                 end
+            elseif ck and GetGuildRosterLastOnline then
+                local okLO, yrs, mos, days, hrs = pcall(GetGuildRosterLastOnline, i)
+                if okLO and hrs then
+                    guildOfflineSec[ck] = ((yrs or 0) * 365 + (mos or 0) * 30 + (days or 0)) * 86400 + (hrs or 0) * 3600
+                end
             end
         end
     end
@@ -509,12 +562,30 @@ local function ScanFriends()
         end
     end
 
-    -- Compute unread counts, online sound alerts, and sort
+    -- Compute unread counts, status duration tracking, online sound alerts, and sort
     onlineCount = 0
     totalUnread = 0
+    local now = time()
     local nowOnline = {}
 
     for _, e in ipairs(list) do
+        if not e.online and not e.isBNet and guildOfflineSec[e.key] then
+            e.offlineElapsed = guildOfflineSec[e.key]
+        end
+
+        local kind = GetEntryStatusKind(e)
+        local prev = statusState[e.key]
+        if not prev then
+            statusState[e.key] = { state = kind, since = now, observed = false }
+        elseif prev.state ~= kind then
+            prev.state = kind
+            prev.since = now
+            prev.observed = true
+        end
+        if e.online then
+            db.lastSeen[e.key] = now
+        end
+
         e.unread, e.unreadMsgs = ComputeUnread(e)
         local wanted = IsEntryWanted(db, e)
         if wanted then
@@ -612,6 +683,20 @@ local function ShowRowTooltip(btn)
     GameTooltip:AddLine(e.name, 1, 1, 1)
     if e.tag then GameTooltip:AddLine(e.tag, 0.51, 0.77, 1) end
     if e.sub and e.sub ~= "" then GameTooltip:AddLine(e.sub, 0.85, 0.88, 0.94) end
+    local durSec = GetStatusDurationSec(GetDB(), e)
+    local durText = FormatDuration(durSec)
+    if durText then
+        local kind = GetEntryStatusKind(e)
+        if kind == "offline" then
+            GameTooltip:AddLine("Offline for " .. durText, 0.58, 0.62, 0.70)
+        elseif kind == "away" then
+            GameTooltip:AddLine("Away for " .. durText, 0.96, 0.72, 0.24)
+        elseif kind == "busy" then
+            GameTooltip:AddLine("Busy for " .. durText, 0.95, 0.36, 0.36)
+        else
+            GameTooltip:AddLine("Online for " .. durText, 0.36, 0.88, 0.54)
+        end
+    end
     if e.hiddenOnline then GameTooltip:AddLine("Appearing offline on Battle.net", 1, 0.65, 0.2) end
     if e.note then GameTooltip:AddLine(e.note, 1, 0.82, 0, true) end
 
@@ -767,13 +852,34 @@ local function FormatCharCol(db, e)
 end
 
 local function FormatZoneCol(db, e)
-    if not db.showZone then
-        if not e.online and (db.showChar or db.showLevel) then return "Offline" end
+    local durText = db.showDuration and FormatDuration(GetStatusDurationSec(db, e)) or nil
+    if not e.online then
+        if db.showDuration and durText then
+            return "Offline " .. durText
+        elseif db.showZone or db.showChar or db.showLevel then
+            return "Offline"
+        end
         return ""
     end
-    if not e.online then return "Offline" end
-    if not e.inGame then return e.presence or "Battle.net" end
-    return e.zone or ""
+
+    local statusPrefix = nil
+    if db.showDuration and durText then
+        if e.busy then
+            statusPrefix = "|cffF87171DND " .. durText .. "|r"
+        elseif e.away then
+            statusPrefix = "|cffFBBF24AFK " .. durText .. "|r"
+        end
+    end
+
+    local locText = nil
+    if db.showZone then
+        locText = e.inGame and e.zone or (e.presence or "Battle.net")
+    end
+
+    if statusPrefix and locText and locText ~= "" then
+        return statusPrefix .. " · " .. locText
+    end
+    return statusPrefix or locText or ""
 end
 
 local function RenderOverlay()
@@ -782,7 +888,7 @@ local function RenderOverlay()
     if not db then return end
 
     local showCharCol = (db.showChar or db.showLevel) and true or false
-    local showZoneCol = db.showZone and true or false
+    local showZoneCol = (db.showZone or db.showDuration) and true or false
     local showAnyDetail = showCharCol or showZoneCol
     local targetW = db.width or (showAnyDetail and WIDTH or COMPACT_WIDTH)
     if not fo.isResizing then
@@ -1065,6 +1171,7 @@ local function BuildContextMenu()
         { label = "Character Name",   get = function(d) return d.showChar end,        set = function(d, v) d.showChar = v; RenderOverlay() end },
         { label = "Level",            get = function(d) return d.showLevel end,       set = function(d, v) d.showLevel = v; RenderOverlay() end },
         { label = "Location / Zone",  get = function(d) return d.showZone end,        set = function(d, v) d.showZone = v; RenderOverlay() end },
+        { label = "Status Duration",  get = function(d) return d.showDuration end,    set = function(d, v) d.showDuration = v; RenderOverlay() end },
         { label = "Prefer BattleTag", get = function(d) return d.preferBattleTag end, set = function(d, v) d.preferBattleTag = v; RenderOverlay() end },
     }
 
