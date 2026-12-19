@@ -6,7 +6,7 @@ local _, CP = ...
 
 local widgetFrame
 local orbRing, orbFill
-local iconTex, labelText, badgeFrame, badgeText
+local iconTex, labelText, badgeFrame, badgeText, clearBtn
 local tipFrame, tipRows, tipFooter
 local isDragging = false
 local pulseTimer = 0
@@ -130,22 +130,36 @@ function CP:UpdateWidget()
         iconTex:ClearAllPoints()
         labelText:ClearAllPoints()
         badgeFrame:ClearAllPoints()
+        if clearBtn then clearBtn:ClearAllPoints() end
 
         if expandLeft then
             iconTex:SetPoint("RIGHT", widgetFrame, "RIGHT", -4, 0)
             labelText:SetPoint("RIGHT", iconTex, "LEFT", -6, 0)
             labelText:SetJustifyH("RIGHT")
-            badgeFrame:SetPoint("LEFT", widgetFrame, "LEFT", 6, 0)
+            if clearBtn then
+                clearBtn:SetPoint("LEFT", widgetFrame, "LEFT", 5, 0)
+                clearBtn:Show()
+                badgeFrame:SetPoint("LEFT", clearBtn, "RIGHT", 4, 0)
+            else
+                badgeFrame:SetPoint("LEFT", widgetFrame, "LEFT", 6, 0)
+            end
         else
             iconTex:SetPoint("LEFT", widgetFrame, "LEFT", 4, 0)
             labelText:SetPoint("LEFT", iconTex, "RIGHT", 6, 0)
             labelText:SetJustifyH("LEFT")
-            badgeFrame:SetPoint("RIGHT", widgetFrame, "RIGHT", -6, 0)
+            if clearBtn then
+                clearBtn:SetPoint("RIGHT", widgetFrame, "RIGHT", -5, 0)
+                clearBtn:Show()
+                badgeFrame:SetPoint("RIGHT", clearBtn, "LEFT", -4, 0)
+            else
+                badgeFrame:SetPoint("RIGHT", widgetFrame, "RIGHT", -6, 0)
+            end
         end
 
         local textW = math.min(130, math.ceil(labelText:GetStringWidth() or 40))
         labelText:SetWidth(textW + 2)
-        local totalW = 4 + 24 + 6 + textW + 8 + badgeW + 6
+        local extraClearW = clearBtn and 20 or 0
+        local totalW = 4 + 24 + 6 + textW + 8 + badgeW + extraClearW + 6
         widgetFrame:SetSize(totalW, 34)
         if orbRing then orbRing:Hide() end
         if orbFill then orbFill:Hide() end
@@ -161,6 +175,7 @@ function CP:UpdateWidget()
         labelText:SetText("")
         labelText:Hide()
         badgeFrame:Hide()
+        if clearBtn then clearBtn:Hide() end
         if widgetFrame._cpPillFill then widgetFrame._cpPillFill:Hide() end
         if widgetFrame._cpPillBorder then widgetFrame._cpPillBorder:Hide() end
         if widgetFrame._cpCardFill then widgetFrame._cpCardFill:Hide() end
@@ -190,7 +205,7 @@ function CP:InitWidget()
     f:SetClampedToScreen(true)
     f:EnableMouse(true)
     f:SetMovable(true)
-    f:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    f:RegisterForClicks("LeftButtonUp", "RightButtonUp", "MiddleButtonUp")
     f:RegisterForDrag("LeftButton")
     widgetFrame = f
     self:RegisterFontRoot(f)
@@ -231,6 +246,34 @@ function CP:InitWidget()
     self:TrackFont(badgeText, 10)
     badgeFrame:Hide()
 
+    -- One-click dismiss button on expanded unread pill
+    clearBtn = CreateFrame("Button", nil, f)
+    clearBtn:SetSize(16, 16)
+    clearBtn.bg = clearBtn:CreateTexture(nil, "BACKGROUND")
+    clearBtn.bg:SetAllPoints()
+    clearBtn.bg:SetTexture(self.TEX.CIRCLE_DOT)
+    clearBtn.bg:SetVertexColor(0.28, 0.34, 0.44, 0.85)
+    clearBtn.txt = clearBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    clearBtn.txt:SetPoint("CENTER", 0, 0)
+    clearBtn.txt:SetText("X")
+    clearBtn.txt:SetTextColor(0.92, 0.95, 0.99)
+    self:TrackFont(clearBtn.txt, 8)
+    clearBtn:SetScript("OnEnter", function(selfBtn)
+        selfBtn.bg:SetVertexColor(0.86, 0.22, 0.26, 0.98)
+        GameTooltip:SetOwner(selfBtn, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Clear unread notifications", 1, 0.85, 0.85)
+        GameTooltip:Show()
+    end)
+    clearBtn:SetScript("OnLeave", function(selfBtn)
+        selfBtn.bg:SetVertexColor(0.28, 0.34, 0.44, 0.85)
+        GameTooltip:Hide()
+    end)
+    clearBtn:SetScript("OnClick", function()
+        if tipFrame then tipFrame:Hide() end
+        if CP.MarkAllRead then CP:MarkAllRead() end
+    end)
+    clearBtn:Hide()
+
     f:SetScript("OnDragStart", function(selfFrame)
         isDragging = true
         selfFrame:StartMoving()
@@ -249,6 +292,11 @@ function CP:InitWidget()
 
     f:SetScript("OnClick", function(_, mouseButton)
         if isDragging then return end
+        if mouseButton == "MiddleButton" then
+            if tipFrame then tipFrame:Hide() end
+            if CP.MarkAllRead then CP:MarkAllRead() end
+            return
+        end
         if mouseButton == "RightButton" then
             if CP.ToggleSettings then CP:ToggleSettings() end
             return
@@ -332,6 +380,9 @@ function CP:InitWidget()
         end
 
         local footerTxt = CP:L("LEFT_CLICK") .. ": " .. CP:L("OPEN_BTN") .. "  •  " .. CP:L("RIGHT_CLICK") .. ": " .. CP:L("SETTINGS")
+        if #unreadList > 0 then
+            footerTxt = footerTxt .. "  •  Middle/X: Clear"
+        end
         tipFooter:SetText(footerTxt)
         tipFooter:ClearAllPoints()
         tipFooter:SetPoint("TOPLEFT", tipFrame, "TOPLEFT", 9, -7 - lineCount * 15 - 3)

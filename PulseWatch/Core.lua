@@ -406,6 +406,19 @@ function CP:MarkRead(key)
     end
 end
 
+function CP:MarkAllRead()
+    if not PulseWatchDB or not PulseWatchDB.conversations then return end
+    for _, conv in pairs(PulseWatchDB.conversations) do
+        if conv then conv.unread = 0 end
+    end
+    if self.HideToast then self:HideToast() end
+    if self.UpdateMinimapBadge then self:UpdateMinimapBadge() end
+    if self.UpdateWidget then self:UpdateWidget() end
+    if self.RefreshUI then self:RefreshUI() end
+    if self.RefreshPopouts then self:RefreshPopouts() end
+    if self.RefreshFriendsOverlay then self:RefreshFriendsOverlay() end
+end
+
 function CP:SelectConversation(key)
     if not key or not PulseWatchDB.conversations[key] then return end
     self.activeChannel = "whisper"

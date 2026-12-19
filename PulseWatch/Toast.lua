@@ -82,6 +82,19 @@ function CP:HideToast()
     toastFrame:Hide()
 end
 
+function CP:DismissToastAndMarkRead()
+    local k = activeToastKey
+    activeToastKey = nil
+    self:HideToast()
+    if k then
+        self:MarkRead(k)
+        if self.RefreshUI then self:RefreshUI() end
+        if self.RefreshPopouts then self:RefreshPopouts(k) end
+    elseif self.MarkAllRead then
+        self:MarkAllRead()
+    end
+end
+
 function CP:InitToast()
     local f = CreateFrame("Frame", "PulseWatchToastFrame", UIParent, "BackdropTemplate")
     f:SetSize(304, 92)
@@ -119,9 +132,15 @@ function CP:InitToast()
     self:TrackFont(senderText, 12)
 
     closeBtn = self:CreateModernBtn(f, 18, 18, "X", function()
-        CP:HideToast()
+        CP:DismissToastAndMarkRead()
     end)
     closeBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -6, -6)
+    closeBtn:HookScript("OnEnter", function(selfBtn)
+        GameTooltip:SetOwner(selfBtn, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Close & mark read", 0.35, 1.0, 0.55)
+        GameTooltip:Show()
+    end)
+    closeBtn:HookScript("OnLeave", function() GameTooltip:Hide() end)
 
     openBtn = self:CreateModernBtn(f, 38, 18, self:L("OPEN_BTN"), function()
         local k = activeToastKey
@@ -165,7 +184,7 @@ function CP:InitToast()
                 CP:ShowMainWindow(true)
             end
         elseif btn == "RightButton" then
-            CP:HideToast()
+            CP:DismissToastAndMarkRead()
         end
     end)
 
