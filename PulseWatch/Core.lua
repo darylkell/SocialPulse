@@ -1705,9 +1705,13 @@ function CP:HandleIncoming(dir, sender, msg, isBNet, bnetID, guid, isTest)
         end
 
         if not conv.muted then
+            local isVIP = self.IsConversationWatchlisted and self:IsConversationWatchlisted(conv)
             if self.inCombat then
                 self.combatQueuedCount = self.combatQueuedCount + 1
                 self.combatQueuedSenders[conv.key] = true
+                if isVIP and self.PlayVIPAlertSound then
+                    self:PlayVIPAlertSound(true)
+                end
                 if PulseWatchDB.autoBusy and not self.combatAutoReplied[conv.key] and not conv.isTest then
                     self.combatAutoReplied[conv.key] = true
                     local busyText = (PulseWatchDB.autoBusyMsg and PulseWatchDB.autoBusyMsg ~= "")
@@ -1716,7 +1720,10 @@ function CP:HandleIncoming(dir, sender, msg, isBNet, bnetID, guid, isTest)
                     self:SendMessageTo(conv.key, busyText)
                 end
             else
-                self:PlayNotifySound()
+                local playedVIP = isVIP and self.PlayVIPAlertSound and self:PlayVIPAlertSound(false)
+                if not playedVIP then
+                    self:PlayNotifySound()
+                end
                 if PulseWatchDB.autoOpen and not mainVisible and not popoutVisible then
                     self:MarkRead(conv.key)
                     self:OpenConversationPreferred(conv.key, false) -- never steal focus on incoming

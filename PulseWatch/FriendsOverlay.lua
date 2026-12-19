@@ -27,7 +27,11 @@ local FO_DEFAULTS = {
     showDuration = true,
     preferBattleTag = false,
     transparent = false,
+    locked = false,
+    fadeInCombat = false,
     onlineSound = false,
+    vipSound = "ready",
+    vipInCombat = true,
     pos = nil,
     width = nil,
     watchlist = {},
@@ -38,8 +42,19 @@ local FO_DEFAULTS = {
     lastPlayed = {},
 }
 
+local VIP_SOUND_ORDER = { "ready", "raid", "level", "map", "tell", "off" }
+local VIP_SOUNDS = {
+    ready = { label = "Ready Check",  id = (SOUNDKIT and SOUNDKIT.READY_CHECK) or 8960 },
+    raid  = { label = "Raid Warning", id = (SOUNDKIT and SOUNDKIT.RAID_WARNING) or 8959 },
+    level = { label = "Level Up",     id = (SOUNDKIT and SOUNDKIT.LEVEL_UP) or 888 },
+    map   = { label = "Map Ping",     id = (SOUNDKIT and SOUNDKIT.MAP_PING) or 3175 },
+    tell  = { label = "Whisper",      id = (SOUNDKIT and SOUNDKIT.TELL_MESSAGE) or 3081 },
+    off   = { label = "Same as Chat", id = nil },
+}
+
 local fo = {}     -- overlay frame & widget refs
 local mn = {}     -- dropdown context menu refs
+local rm = {}     -- per-row right-click menu refs
 local pk = {}     -- watchlist picker refs
 local bc = {}     -- Battle.net characters roster popup refs
 local rows = {}
@@ -81,6 +96,7 @@ end
 
 local CharKey
 local FormatDisplayName
+local ShowRowMenu
 
 local function RecordBNetChar(db, bnetKey, charName, realm, classFile, level, zone)
     if not (db and bnetKey and charName) then return end
@@ -833,6 +849,40 @@ local function FindBNetEntryForConv(conv)
     return nil
 end
 
+function CP:IsConversationWatchlisted(conv)
+    if not conv then return false end
+    local db = GetDB()
+    if not db then return false end
+    if conv.isBNet then
+        local match = FindBNetEntryForConv(conv)
+        if match and db.watchlist[match.key] == true then return true end
+        return false
+    end
+    local shortLow = conv.name and string.lower(self:StripRealm(conv.name)) or nil
+    if not shortLow then return false end
+    local ck = "c:" .. shortLow
+    if db.watchlist[ck] == true then return true end
+    local bk = alias[ck] or db.linkedChars[ck]
+    if bk and db.watchlist[bk] == true then return true end
+    return false
+end
+
+function CP:PlayVIPAlertSound(inCombat)
+    local db = GetDB()
+    if not db then return false end
+    if inCombat and not db.vipInCombat then return false end
+    local key = db.vipSound or "ready"
+    local info = VIP_SOUNDS[key]
+    if not info or not info.id then return false end
+    if PlaySound then
+        pcall(PlaySound, info.id, "Master")
+    end
+    if FlashClientIcon then
+        pcall(FlashClientIcon)
+    end
+    return true
+end
+
 function CP:GetConversationOfflineDuration(conv)
     if not conv or conv.online ~= false then return nil end
     local db = GetDB()
@@ -1212,8 +1262,20 @@ function CP:GetBNetFriendWhoInfo(conv)
     }
 end
 
+local function UpdateOverlayAlpha()
+    if not fo.frame then return end
+    local db = GetDB()
+    local menuOpen = (mn.frame and mn.frame:IsShown()) or (rm.frame and rm.frame:IsShown())
+    if db and db.fadeInCombat and CP.inCombat and totalUnread == 0 and not fo.frame:IsMouseOver() and not menuOpen then
+        fo.frame:SetAlpha(0.35)
+    else
+        fo.frame:SetAlpha(1.0)
+    end
+end
+
 local function ApplyChromeVisibility(showChrome)
     if not fo.frame then return end
+    local db = GetDB()
     if fo.frame._cpPanelBg then fo.frame._cpPanelBg:SetShown(showChrome) end
     if fo.frame._cpTileTex then
         local t = CP:GetTheme()
@@ -1224,19 +1286,28 @@ local function ApplyChromeVisibility(showChrome)
     if fo.title then fo.title:SetAlpha(a) end
     if fo.chatBtn then fo.chatBtn:SetAlpha(a) end
     if fo.pickBtn then fo.pickBtn:SetAlpha(a) end
-    if fo.resizeGrip then fo.resizeGrip:SetAlpha(showChrome and 0.65 or 0) end
+    if fo.resizeGrip then
+        local locked = db and db.locked
+        fo.resizeGrip:SetShown(not locked)
+        fo.resizeGrip:SetAlpha((showChrome and not locked) and 0.65 or 0)
+    end
 end
 
 local function OnOverlayUpdate(self, elapsed)
     local db = GetDB()
-    if db and db.transparent then
+    if db and (db.transparent or db.fadeInCombat) then
         hoverElapsed = hoverElapsed + elapsed
         if hoverElapsed >= 0.08 then
             hoverElapsed = 0
-            local over = (self:IsMouseOver() or (mn.frame and mn.frame:IsShown())) and true or false
-            if over ~= self._isHover then
+            local over = (self:IsMouseOver()
+                or (mn.frame and mn.frame:IsShown())
+                or (rm.frame and rm.frame:IsShown())) and true or false
+            if db.transparent and over ~= self._isHover then
                 self._isHover = over
                 ApplyChromeVisibility(over)
+            end
+            if db.fadeInCombat then
+                UpdateOverlayAlpha()
             end
         end
     end
@@ -1257,8 +1328,9 @@ end
 local function UpdateOverlayOnUpdateScript()
     if not fo.frame then return end
     local db = GetDB()
-    local needsUpdate = (db and db.transparent) or (totalUnread > 0)
+    local needsUpdate = (db and (db.transparent or (db.fadeInCombat and CP.inCombat))) or (totalUnread > 0)
     fo.frame:SetScript("OnUpdate", needsUpdate and OnOverlayUpdate or nil)
+    UpdateOverlayAlpha()
 end
 
 local function FormatWowCharSummary(rec, now)
@@ -1391,6 +1463,8 @@ local function ShowRowTooltip(btn)
     GameTooltip:AddLine("Left-click: Open PulseWatch chat", 0.45, 0.85, 1)
     if e.unread > 0 then
         GameTooltip:AddLine("Right-click or [OK]: Mark read (no reply)", 0.35, 0.95, 0.55)
+    else
+        GameTooltip:AddLine("Right-click: Actions menu", 0.72, 0.76, 0.84)
     end
     GameTooltip:AddLine("Ctrl+Click: Toggle watchlist star", 0.72, 0.76, 0.84)
     GameTooltip:Show()
@@ -1495,7 +1569,15 @@ local function CreateRow(i)
             CP:RefreshFriendsOverlay()
             return
         end
-        if mouseBtn == "RightButton" or IsShiftKeyDown() then
+        if mouseBtn == "RightButton" then
+            if e.unread > 0 then
+                MarkEntryRead(e, true)
+            elseif ShowRowMenu then
+                ShowRowMenu(selfRow, e)
+            end
+            return
+        end
+        if IsShiftKeyDown() then
             if e.unread > 0 then
                 MarkEntryRead(e, true)
             end
@@ -1832,6 +1914,10 @@ local function RefreshContextMenu()
         item.boxBorder:SetColorTexture(on and t.accent[1] or 0.42, on and t.accent[2] or 0.48, on and t.accent[3] or 0.58, on and 0.90 or 0.65)
         item.label:SetTextColor(on and 0.98 or 0.78, on and 0.99 or 0.82, on and 1.00 or 0.88)
     end
+    if mn.vipSoundLbl then
+        local info = VIP_SOUNDS[db.vipSound or "ready"] or VIP_SOUNDS.ready
+        mn.vipSoundLbl:SetText("VIP Sound: |cff" .. (t.accentHex or "38BDF8") .. info.label .. "|r")
+    end
 end
 
 local function BuildContextMenu()
@@ -1870,9 +1956,13 @@ local function BuildContextMenu()
         { label = "Watchlist Only",        get = function(d) return d.watchlistOnly end,       set = function(d, v) d.watchlistOnly = v; CP:RefreshFriendsOverlay() end },
         { label = "Always Show Watchlist", get = function(d) return d.alwaysShowWatchlist end, set = function(d, v) d.alwaysShowWatchlist = v; CP:RefreshFriendsOverlay() end },
         { label = "Show Offline",          get = function(d) return d.showOffline end,         set = function(d, v) d.showOffline = v; CP:RefreshFriendsOverlay() end },
-        { label = "In-Game Friends",  get = function(d) return d.showGameFriends end, set = function(d, v) d.showGameFriends = v; CP:RefreshFriendsOverlay() end },
-        { label = "Transparent Mode", get = function(d) return d.transparent end,     set = function(d, v) d.transparent = v; CP:ApplyFriendsOverlayTheme() end },
-        { label = "Online Sound",     get = function(d) return d.onlineSound end,     set = function(d, v) d.onlineSound = v end },
+        { label = "In-Game Friends",       get = function(d) return d.showGameFriends end,     set = function(d, v) d.showGameFriends = v; CP:RefreshFriendsOverlay() end },
+        { label = "Transparent Mode",      get = function(d) return d.transparent end,         set = function(d, v) d.transparent = v; CP:ApplyFriendsOverlayTheme() end },
+        { label = "Fade in Combat",        get = function(d) return d.fadeInCombat end,        set = function(d, v) d.fadeInCombat = v; UpdateOverlayOnUpdateScript() end },
+        { label = "Lock Position & Size",  get = function(d) return d.locked end,              set = function(d, v) d.locked = v; CP:ApplyFriendsOverlayTheme() end },
+        { header = "ALERTS" },
+        { label = "VIP Alert in Combat",   get = function(d) return d.vipInCombat end,         set = function(d, v) d.vipInCombat = v end },
+        { label = "Online Sound",          get = function(d) return d.onlineSound end,         set = function(d, v) d.onlineSound = v end },
         { header = "ROW DISPLAY" },
         { label = "Class Icons",      get = function(d) return d.classIcon end,       set = function(d, v) d.classIcon = v; RenderOverlay() end },
         { label = "Character Name",   get = function(d) return d.showChar end,        set = function(d, v) d.showChar = v; RenderOverlay() end },
@@ -1944,11 +2034,30 @@ local function BuildContextMenu()
     y = y - 6
 
     local actionDefs = {
+        { label = "VIP Sound: Ready Check", isVipSound = true, fn = function()
+            local db = GetDB()
+            local cur = db.vipSound or "ready"
+            local idx = 1
+            for i, k in ipairs(VIP_SOUND_ORDER) do
+                if k == cur then idx = i break end
+            end
+            local nxt = VIP_SOUND_ORDER[(idx % #VIP_SOUND_ORDER) + 1]
+            db.vipSound = nxt
+            local info = VIP_SOUNDS[nxt]
+            if info and info.id and PlaySound then
+                pcall(PlaySound, info.id, "Master")
+            end
+            RefreshContextMenu()
+        end },
         { label = "Manage Watchlist...", fn = function() HideContextMenu(); CP:ToggleFriendsPicker() end },
         { label = "Mark All Read",       fn = function()
             HideContextMenu()
-            for _, e in ipairs(entries) do
-                if e.unread > 0 then MarkEntryRead(e, true) end
+            if CP.MarkAllRead then
+                CP:MarkAllRead()
+            else
+                for _, e in ipairs(entries) do
+                    if e.unread > 0 then MarkEntryRead(e, true) end
+                end
             end
         end },
         { label = "Reset Pos & Size",    fn = function()
@@ -1966,7 +2075,7 @@ local function BuildContextMenu()
 
     for _, act in ipairs(actionDefs) do
         local btn = CreateFrame("Button", nil, m)
-        btn:SetHeight(22)
+        btn:SetHeight(21)
         btn:SetPoint("TOPLEFT", m, "TOPLEFT", 6, y)
         btn:SetPoint("TOPRIGHT", m, "TOPRIGHT", -6, y)
 
@@ -1981,15 +2090,160 @@ local function BuildContextMenu()
         lbl:SetText(act.label)
         lbl:SetTextColor(0.88, 0.93, 0.99)
         CP:TrackFont(lbl, 10)
+        if act.isVipSound then mn.vipSoundLbl = lbl end
 
         btn:SetScript("OnClick", act.fn)
-        y = y - 22
+        y = y - 21
     end
 
     m:SetHeight(math.abs(y) + 8)
 end
 
+local function HideRowMenu()
+    if rm.frame then rm.frame:Hide() end
+    if rm.catcher then rm.catcher:Hide() end
+end
+
+local function BuildRowMenu()
+    if rm.frame then return end
+
+    local catcher = CreateFrame("Button", nil, UIParent)
+    catcher:SetAllPoints(UIParent)
+    catcher:SetFrameStrata("DIALOG")
+    catcher:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    catcher:SetScript("OnClick", HideRowMenu)
+    catcher:Hide()
+    rm.catcher = catcher
+
+    local m = CreateFrame("Frame", "PulseWatchFriendRowMenu", UIParent, "BackdropTemplate")
+    m:SetSize(164, 114)
+    m:SetFrameStrata("FULLSCREEN_DIALOG")
+    m:SetClampedToScreen(true)
+    m:EnableMouse(true)
+    m:SetScript("OnHide", function()
+        if rm.catcher then rm.catcher:Hide() end
+    end)
+    m:Hide()
+    table.insert(UISpecialFrames, "PulseWatchFriendRowMenu")
+    CP:RegisterFontRoot(m)
+    rm.frame = m
+
+    local solid = m:CreateTexture(nil, "BACKGROUND", nil, -6)
+    solid:SetPoint("TOPLEFT", 2, -2)
+    solid:SetPoint("BOTTOMRIGHT", -2, 2)
+    solid:SetColorTexture(0.05, 0.07, 0.12, 0.97)
+    rm.solidBg = solid
+
+    rm.title = m:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    rm.title:SetPoint("TOPLEFT", m, "TOPLEFT", 10, -8)
+    rm.title:SetPoint("TOPRIGHT", m, "TOPRIGHT", -10, -8)
+    rm.title:SetJustifyH("LEFT")
+    rm.title:SetWordWrap(false)
+    CP:TrackFont(rm.title, 10)
+
+    local function MakeItem(label, onClick)
+        local btn = CreateFrame("Button", nil, m)
+        btn:SetHeight(21)
+        local hl = btn:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints()
+        hl:SetColorTexture(1, 1, 1, 0.10)
+        btn.lbl = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        btn.lbl:SetPoint("LEFT", btn, "LEFT", 8, 0)
+        btn.lbl:SetPoint("RIGHT", btn, "RIGHT", -6, 0)
+        btn.lbl:SetJustifyH("LEFT")
+        btn.lbl:SetText(label)
+        btn.lbl:SetTextColor(0.90, 0.94, 0.99)
+        CP:TrackFont(btn.lbl, 10)
+        btn:SetScript("OnClick", onClick)
+        return btn
+    end
+
+    rm.btnChat = MakeItem("Open Chat", function()
+        local e = rm.entry
+        HideRowMenu()
+        if e then OpenEntryChat(e) end
+    end)
+    rm.btnChars = MakeItem("View Characters", function()
+        local e = rm.entry
+        HideRowMenu()
+        if e and e.isBNet then
+            CP:ShowBNetCharsPopup({
+                isBNet = true,
+                bnetID = e.bnetID,
+                name = e.bnName or e.name,
+                shortName = e.name,
+            })
+        end
+    end)
+    rm.btnInvite = MakeItem("Invite to Group", function()
+        local e = rm.entry
+        HideRowMenu()
+        if not e then return end
+        if e.isBNet and e.bnetID and BNInviteFriend then
+            pcall(BNInviteFriend, e.bnetID)
+        elseif e.whisper then
+            local invFn = (C_PartyInfo and C_PartyInfo.InviteUnit) or InviteUnit
+            if invFn then pcall(invFn, e.whisper) end
+        end
+    end)
+    rm.btnWatch = MakeItem("Add to Watchlist", function()
+        local e = rm.entry
+        HideRowMenu()
+        if not e then return end
+        local db = GetDB()
+        db.watchlist[e.key] = (not db.watchlist[e.key]) and true or nil
+        CP:RefreshFriendsOverlay()
+    end)
+end
+
+ShowRowMenu = function(anchorRow, e)
+    if not e then return end
+    HideContextMenu()
+    BuildRowMenu()
+    rm.entry = e
+
+    local db = GetDB()
+    local t = CP:GetTheme()
+    CP:ApplyCardSkin(rm.frame, t.bg[1] * 1.15, t.bg[2] * 1.15, t.bg[3] * 1.15, 0.98, t.accent[1], t.accent[2], t.accent[3], t.borderless and 0.18 or 0.68)
+    if rm.solidBg then rm.solidBg:SetColorTexture(t.bg[1], t.bg[2], t.bg[3], 0.97) end
+
+    rm.title:SetText("|cff" .. (t.accentHex or "38BDF8") .. FormatDisplayName(db, e) .. "|r")
+    local isWatched = db.watchlist[e.key] == true
+    rm.btnWatch.lbl:SetText(isWatched and "Remove from Watchlist" or "Add to Watchlist")
+
+    local canInvite = e.online and e.inGame and (not e.wowFlavor)
+    local items = { rm.btnChat }
+    if e.isBNet then items[#items + 1] = rm.btnChars end
+    if canInvite then items[#items + 1] = rm.btnInvite end
+    items[#items + 1] = rm.btnWatch
+
+    for _, b in ipairs({ rm.btnChat, rm.btnChars, rm.btnInvite, rm.btnWatch }) do
+        b:Hide()
+    end
+
+    local y = -24
+    for _, b in ipairs(items) do
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT", rm.frame, "TOPLEFT", 6, y)
+        b:SetPoint("TOPRIGHT", rm.frame, "TOPRIGHT", -6, y)
+        b:Show()
+        y = y - 21
+    end
+    rm.frame:SetHeight(math.abs(y) + 8)
+
+    rm.frame:ClearAllPoints()
+    local cx = fo.frame and fo.frame:GetCenter()
+    if cx and cx < (UIParent:GetWidth() / 2) then
+        rm.frame:SetPoint("TOPLEFT", anchorRow, "TOPRIGHT", 4, 0)
+    else
+        rm.frame:SetPoint("TOPRIGHT", anchorRow, "TOPLEFT", -4, 0)
+    end
+    rm.catcher:Show()
+    rm.frame:Show()
+end
+
 function CP:ToggleFriendsMenu(anchor)
+    HideRowMenu()
     BuildContextMenu()
     if mn.frame:IsShown() then
         HideContextMenu()
@@ -2018,9 +2272,20 @@ local function RenderPicker()
     if not db then return end
     local t = CP:GetTheme()
 
+    local q = pk.searchQuery and string.lower(pk.searchQuery) or ""
     local sorted = {}
-    for _, e in ipairs(entries) do sorted[#sorted + 1] = e end
+    for _, e in ipairs(entries) do
+        if q == ""
+            or string.find(string.lower(e.name or ""), q, 1, true)
+            or (e.tag and string.find(string.lower(e.tag), q, 1, true))
+            or (e.charName and string.find(string.lower(e.charName), q, 1, true)) then
+            sorted[#sorted + 1] = e
+        end
+    end
     table.sort(sorted, function(a, b)
+        if (a.online and true or false) ~= (b.online and true or false) then
+            return a.online == true
+        end
         if a.sortName ~= b.sortName then return a.sortName < b.sortName end
         return a.key < b.key
     end)
@@ -2052,7 +2317,7 @@ end
 local function BuildPicker()
     if pk.frame then return end
     local f = CreateFrame("Frame", "PulseWatchFriendsPicker", UIParent, "BackdropTemplate")
-    f:SetSize(296, 306)
+    f:SetSize(296, 334)
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
     f:SetFrameStrata("DIALOG")
     f:SetClampedToScreen(true)
@@ -2066,6 +2331,7 @@ local function BuildPicker()
     table.insert(UISpecialFrames, "PulseWatchFriendsPicker")
     pk.frame = f
     pk.offset = 0
+    pk.searchQuery = ""
     pk.rows = {}
     CP:RegisterFontRoot(f)
 
@@ -2090,12 +2356,43 @@ local function BuildPicker()
     end)
     btnWatchAll:SetPoint("RIGHT", btnWatchNone, "LEFT", -4, 0)
 
+    -- Live search filter box
+    local searchBox = CreateFrame("EditBox", nil, f, "BackdropTemplate")
+    searchBox:SetHeight(22)
+    searchBox:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -32)
+    searchBox:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, -32)
+    searchBox:SetFontObject("GameFontHighlightSmall")
+    searchBox:SetTextInsets(8, 8, 0, 0)
+    searchBox:SetAutoFocus(false)
+    searchBox:SetMaxLetters(48)
+    CP:RegisterThemedInput(searchBox)
+    pk.searchBox = searchBox
+
+    local searchPH = searchBox:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    searchPH:SetPoint("LEFT", searchBox, "LEFT", 9, 0)
+    searchPH:SetText("Search friends...")
+    CP:TrackFont(searchPH, 10)
+    searchBox:SetScript("OnTextChanged", function(selfBox)
+        local txt = selfBox:GetText() or ""
+        searchPH:SetShown(txt == "")
+        pk.searchQuery = txt
+        pk.offset = 0
+        RenderPicker()
+    end)
+    searchBox:SetScript("OnEscapePressed", function(selfBox)
+        if (selfBox:GetText() or "") ~= "" then
+            selfBox:SetText("")
+        else
+            selfBox:ClearFocus()
+        end
+    end)
+
     -- Scrollable checklist rows
     for i = 1, PICK_ROWS do
         local row = CreateFrame("Frame", nil, f)
         row:SetHeight(PICK_ROW_H)
-        row:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -34 - (i - 1) * PICK_ROW_H)
-        row:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, -34 - (i - 1) * PICK_ROW_H)
+        row:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -60 - (i - 1) * PICK_ROW_H)
+        row:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, -60 - (i - 1) * PICK_ROW_H)
 
         row.cb = CreateMiniCheckbox(row, 2, -4, "", function(v)
             local e = row.entry
@@ -2296,7 +2593,11 @@ function CP:InitFriendsOverlay()
     else
         f:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -240, -200)
     end
-    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStart", function(selfFrame)
+        local d = GetDB()
+        if d and d.locked then return end
+        selfFrame:StartMoving()
+    end)
     f:SetScript("OnDragStop", function(selfFrame)
         selfFrame:StopMovingOrSizing()
         local x, y = selfFrame:GetLeft(), selfFrame:GetTop()
@@ -2369,6 +2670,8 @@ function CP:InitFriendsOverlay()
     grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
     grip:SetAlpha(0.65)
     grip:SetScript("OnMouseDown", function()
+        local d = GetDB()
+        if d and d.locked then return end
         -- Anchor TOPLEFT before right-edge sizing so left edge stays pinned
         local x, y = f:GetLeft(), f:GetTop()
         if x and y then
@@ -2403,10 +2706,16 @@ function CP:InitFriendsOverlay()
         "BN_DISCONNECTED",
         "GUILD_ROSTER_UPDATE",
         "PLAYER_ENTERING_WORLD",
+        "PLAYER_REGEN_DISABLED",
+        "PLAYER_REGEN_ENABLED",
     }) do
         pcall(ev.RegisterEvent, ev, eventName)
     end
     ev:SetScript("OnEvent", function(_, event)
+        if event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
+            UpdateOverlayOnUpdateScript()
+            return
+        end
         if event == "PLAYER_ENTERING_WORLD" and C_FriendList and C_FriendList.ShowFriends then
             pcall(C_FriendList.ShowFriends)
         end
