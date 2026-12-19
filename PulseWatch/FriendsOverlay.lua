@@ -562,11 +562,12 @@ local function ScanFriends()
         end
     end
 
-    -- Compute unread counts, status duration tracking, online sound alerts, and sort
+    -- Compute unread counts, sync live status to PulseWatch conversations, track durations, and sort
     onlineCount = 0
     totalUnread = 0
     local now = time()
     local nowOnline = {}
+    local anyConvChanged = false
 
     for _, e in ipairs(list) do
         if not e.online and not e.isBNet and guildOfflineSec[e.key] then
@@ -584,6 +585,21 @@ local function ScanFriends()
         end
         if e.online then
             db.lastSeen[e.key] = now
+        end
+
+        -- Keep PulseWatch main window & pop-outs live-synced with friend status/zone/character
+        for _, conv in ipairs(GetMatchingConversations(e)) do
+            local newOnline = e.online and true or false
+            local newClass = e.inGame and e.classFile or (conv.isBNet and nil or conv.classFile)
+            local newLevel = e.inGame and e.level or (conv.isBNet and nil or conv.level)
+            local newZone = e.inGame and e.zone or (e.online and e.presence or nil)
+            if conv.online ~= newOnline or conv.classFile ~= newClass or conv.level ~= newLevel or conv.zone ~= newZone then
+                conv.online = newOnline
+                conv.classFile = newClass
+                conv.level = newLevel
+                conv.zone = newZone
+                anyConvChanged = true
+            end
         end
 
         e.unread, e.unreadMsgs = ComputeUnread(e)
@@ -618,6 +634,58 @@ local function ScanFriends()
     end)
 
     entries = list
+
+    if anyConvChanged then
+        if CP.RefreshUI then CP:RefreshUI() end
+        if CP.RefreshPopouts then CP:RefreshPopouts() end
+    end
+end
+
+function CP:GetBNetFriendWhoInfo(conv)
+    if not conv then return nil end
+    local match = nil
+    for _, e in ipairs(entries) do
+        if e.isBNet then
+            if conv.bnetID and e.bnetID and tostring(e.bnetID) == tostring(conv.bnetID) then
+                match = e
+                break
+            elseif conv.name and e.bnName and string.lower(conv.name) == string.lower(e.bnName) then
+                match = e
+                break
+            end
+        end
+    end
+    if not match then
+        return {
+            name = conv.shortName or conv.name,
+            fullName = conv.name,
+            online = conv.online,
+            zone = conv.zone,
+            level = conv.level,
+            classFile = conv.classFile,
+            note = conv.note,
+        }
+    end
+    local classStr = match.classFile and LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[match.classFile] or nil
+    local durText = FormatDuration(GetStatusDurationSec(GetDB(), match))
+    local zoneLine = match.inGame and match.zone or (match.online and (match.presence or "Battle.net") or (durText and ("Offline for " .. durText) or "Offline"))
+    local displayName = match.name
+    if match.inGame and match.charName then
+        displayName = match.name .. " (" .. match.charName .. ")"
+    end
+    local noteParts = {}
+    if match.tag then noteParts[#noteParts + 1] = match.tag end
+    if match.note and match.note ~= "" then noteParts[#noteParts + 1] = match.note end
+    return {
+        name = displayName,
+        fullName = match.whisper or match.bnName or match.name,
+        level = match.inGame and match.level or nil,
+        classFile = match.inGame and match.classFile or nil,
+        classStr = classStr,
+        zone = zoneLine,
+        online = match.online,
+        note = (#noteParts > 0) and table.concat(noteParts, " • ") or nil,
+    }
 end
 
 local function ApplyChromeVisibility(showChrome)
