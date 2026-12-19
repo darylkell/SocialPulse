@@ -1,12 +1,53 @@
 local _, CP = ...
 
--- Zero-dependency draggable Minimap button with live unread badge for SocialPulse
+-- Minimap button with live unread badge for SocialPulse
+-- Automatically uses LibDataBroker-1.1 + LibDBIcon-1.0 when available (full compatibility with
+-- square minimaps & button collectors), falling back to a zero-dependency button otherwise.
 
 local minimapBtn, minimapIcon
 local badgeFrame, badgeText
+local ldbObj, dbiLib
+local minimapInitialized = false
 
-local function UpdateButtonPosition(btn, angle)
-    local rad = math.rad(angle or 200)
+local function GetIconPath()
+    local t = CP:GetTheme()
+    return (t and t.iconTex) or "Interface\\AddOns\\SocialPulse\\Textures\\icon_chatpulse.tga"
+end
+
+local function FillMinimapTooltip(tip)
+    if not tip then return end
+    tip:AddLine("|cff38BDF8SocialPulse|r v" .. CP.Version)
+    tip:AddDoubleLine(CP:L("UNREAD_COUNT") .. ":", tostring(CP:GetTotalUnread()))
+    tip:AddLine(" ")
+    tip:AddLine("|cff00FF00" .. CP:L("LEFT_CLICK") .. ":|r " .. CP:L("TIP_OPEN"))
+    tip:AddLine("|cffFFAA00" .. CP:L("RIGHT_CLICK") .. ":|r " .. CP:L("TIP_SETTINGS"))
+end
+
+local function OnMinimapClick(mouseButton)
+    if mouseButton == "RightButton" then
+        if CP.ToggleSettings then CP:ToggleSettings() end
+    else
+        if CP.ToggleMainWindow then CP:ToggleMainWindow() end
+    end
+end
+
+local function AttachBadge(btn)
+    if not btn or badgeFrame then return end
+    badgeFrame = CreateFrame("Frame", nil, btn, "BackdropTemplate")
+    badgeFrame:SetSize(18, 14)
+    badgeFrame:SetPoint("TOPRIGHT", btn, "TOPRIGHT", 4, 4)
+    badgeFrame:SetFrameLevel((btn:GetFrameLevel() or 8) + 2)
+    badgeFrame:SetBackdrop(CP.BACKDROP_DARK)
+    badgeFrame:SetBackdropBorderColor(0.05, 0.06, 0.08, 0.95)
+    badgeText = badgeFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    badgeText:SetPoint("CENTER", badgeFrame, "CENTER", 0, 0)
+    badgeText:SetTextColor(0.05, 0.06, 0.08)
+    CP:TrackFont(badgeText, 9)
+    badgeFrame:Hide()
+end
+
+local function UpdateManualPosition(btn, angle)
+    local rad = math.rad(angle or 232)
     local radius = 80
     local x = math.cos(rad) * radius
     local y = math.sin(rad) * radius
@@ -15,17 +56,26 @@ local function UpdateButtonPosition(btn, angle)
 end
 
 function CP:UpdateMinimapVisibility()
-    if not minimapBtn then return end
-    if SocialPulseDB and SocialPulseDB.showMinimap == false then
-        minimapBtn:Hide()
-    else
-        minimapBtn:Show()
+    local show = (SocialPulseDB == nil) or (SocialPulseDB.showMinimap ~= false)
+    if dbiLib and SocialPulseDB and type(SocialPulseDB.minimap) == "table" then
+        SocialPulseDB.minimap.hide = not show
+        if show then
+            dbiLib:Show("SocialPulse")
+        else
+            dbiLib:Hide("SocialPulse")
+        end
+        return
     end
+    if not minimapBtn then return end
+    if show then minimapBtn:Show() else minimapBtn:Hide() end
 end
 
 function CP:UpdateMinimapBadge()
-    if not badgeFrame then return end
     local count = self:GetTotalUnread()
+    if ldbObj then
+        ldbObj.text = count > 0 and ("SocialPulse (" .. tostring(count) .. ")") or "SocialPulse"
+    end
+    if not badgeFrame then return end
     if count > 0 then
         local t = self:GetTheme()
         badgeFrame:SetBackdropColor(t.accent[1], t.accent[2], t.accent[3], 0.96)
@@ -37,14 +87,54 @@ function CP:UpdateMinimapBadge()
 end
 
 function CP:ApplyMinimapTheme()
-    if not minimapIcon then return end
-    local t = self:GetTheme()
-    minimapIcon:SetTexture(t.iconTex or "Interface\\AddOns\\SocialPulse\\Textures\\icon_chatpulse.tga")
+    local path = GetIconPath()
+    if ldbObj then
+        ldbObj.icon = path
+    end
+    if minimapIcon then
+        minimapIcon:SetTexture(path)
+    end
 end
 
-function CP:InitMinimap()
-    if not Minimap then return end
+local function SetupMinimapNow()
+    if minimapInitialized then return end
+    minimapInitialized = true
 
+    if SocialPulseDB then
+        if type(SocialPulseDB.minimap) ~= "table" then
+            SocialPulseDB.minimap = {
+                hide = (SocialPulseDB.showMinimap == false),
+                minimapPos = SocialPulseDB.minimapAngle or 232,
+            }
+        end
+    end
+
+    local LDB = LibStub and LibStub("LibDataBroker-1.1", true)
+    local DBI = LibStub and LibStub("LibDBIcon-1.0", true)
+    if LDB and DBI then
+        dbiLib = DBI
+        ldbObj = LDB:NewDataObject("SocialPulse", {
+            type = "data source",
+            text = "SocialPulse",
+            icon = GetIconPath(),
+            OnClick = function(_, mouseButton) OnMinimapClick(mouseButton) end,
+            OnTooltipShow = function(tip) FillMinimapTooltip(tip) end,
+        })
+        if ldbObj then
+            DBI:Register("SocialPulse", ldbObj, SocialPulseDB and SocialPulseDB.minimap or { hide = false })
+            minimapBtn = DBI.GetMinimapButton and DBI:GetMinimapButton("SocialPulse") or _G["LibDBIcon10_SocialPulse"]
+            if minimapBtn then
+                minimapIcon = minimapBtn.icon
+                AttachBadge(minimapBtn)
+            end
+            CP:UpdateMinimapVisibility()
+            CP:UpdateMinimapBadge()
+            return
+        end
+    end
+
+    -- Fallback zero-dependency button when LibDBIcon-1.0 is not installed
+    if not Minimap then return end
     local btn = CreateFrame("Button", "SocialPulseMinimapButton", Minimap)
     minimapBtn = btn
     btn:SetSize(31, 31)
@@ -54,8 +144,7 @@ function CP:InitMinimap()
     btn:RegisterForDrag("LeftButton")
 
     local icon = btn:CreateTexture(nil, "BACKGROUND")
-    local t = self:GetTheme()
-    icon:SetTexture(t.iconTex or "Interface\\AddOns\\SocialPulse\\Textures\\icon_chatpulse.tga")
+    icon:SetTexture(GetIconPath())
     icon:SetSize(22, 22)
     icon:SetPoint("CENTER", btn, "CENTER", 0, 1)
     minimapIcon = icon
@@ -66,21 +155,8 @@ function CP:InitMinimap()
     border:SetPoint("TOPLEFT", btn, "TOPLEFT", 0, 0)
 
     btn:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
-
-    -- Unread badge pill
-    badgeFrame = CreateFrame("Frame", nil, btn, "BackdropTemplate")
-    badgeFrame:SetSize(18, 14)
-    badgeFrame:SetPoint("TOPRIGHT", btn, "TOPRIGHT", 4, 4)
-    badgeFrame:SetFrameLevel(btn:GetFrameLevel() + 2)
-    badgeFrame:SetBackdrop(CP.BACKDROP_DARK)
-    badgeFrame:SetBackdropBorderColor(0.05, 0.06, 0.08, 0.95)
-    badgeText = badgeFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    badgeText:SetPoint("CENTER", badgeFrame, "CENTER", 0, 0)
-    badgeText:SetTextColor(0.05, 0.06, 0.08)
-    CP:TrackFont(badgeText, 9)
-    badgeFrame:Hide()
-
-    UpdateButtonPosition(btn, SocialPulseDB.minimapAngle or 200)
+    AttachBadge(btn)
+    UpdateManualPosition(btn, (SocialPulseDB and SocialPulseDB.minimapAngle) or 232)
 
     btn:SetScript("OnDragStart", function(selfBtn)
         selfBtn:SetScript("OnUpdate", function(b)
@@ -89,8 +165,8 @@ function CP:InitMinimap()
             local scale = Minimap:GetEffectiveScale()
             cx, cy = cx / scale, cy / scale
             local angle = math.deg(math.atan2(cy - my, cx - mx))
-            SocialPulseDB.minimapAngle = angle
-            UpdateButtonPosition(b, angle)
+            if SocialPulseDB then SocialPulseDB.minimapAngle = angle end
+            UpdateManualPosition(b, angle)
         end)
     end)
 
@@ -98,28 +174,29 @@ function CP:InitMinimap()
         selfBtn:SetScript("OnUpdate", nil)
     end)
 
-    btn:SetScript("OnClick", function(_, mouseButton)
-        if mouseButton == "RightButton" then
-            if CP.ToggleSettings then CP:ToggleSettings() end
-        else
-            if CP.ToggleMainWindow then CP:ToggleMainWindow() end
-        end
-    end)
+    btn:SetScript("OnClick", function(_, mouseButton) OnMinimapClick(mouseButton) end)
 
     btn:SetScript("OnEnter", function(selfBtn)
         GameTooltip:SetOwner(selfBtn, "ANCHOR_LEFT")
-        GameTooltip:AddLine("|cff38BDF8SocialPulse|r v" .. CP.Version)
-        GameTooltip:AddDoubleLine(CP:L("UNREAD_COUNT") .. ":", tostring(CP:GetTotalUnread()))
-        GameTooltip:AddLine(" ")
-        GameTooltip:AddLine("|cff00FF00" .. CP:L("LEFT_CLICK") .. ":|r " .. CP:L("TIP_OPEN"))
-        GameTooltip:AddLine("|cffFFAA00" .. CP:L("RIGHT_CLICK") .. ":|r " .. CP:L("TIP_SETTINGS"))
+        FillMinimapTooltip(GameTooltip)
         GameTooltip:Show()
     end)
+    btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
-    btn:SetScript("OnLeave", function()
-        GameTooltip:Hide()
+    CP:UpdateMinimapVisibility()
+    CP:UpdateMinimapBadge()
+end
+
+function CP:InitMinimap()
+    -- Defer to PLAYER_LOGIN so LibStub / LibDBIcon-1.0 from any other addon is guaranteed loaded
+    if IsLoggedIn and IsLoggedIn() then
+        SetupMinimapNow()
+        return
+    end
+    local f = CreateFrame("Frame")
+    f:RegisterEvent("PLAYER_LOGIN")
+    f:SetScript("OnEvent", function(selfFrame)
+        selfFrame:UnregisterAllEvents()
+        SetupMinimapNow()
     end)
-
-    self:UpdateMinimapVisibility()
-    self:UpdateMinimapBadge()
 end
