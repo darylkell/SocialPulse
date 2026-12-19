@@ -2658,7 +2658,13 @@ SlashCmdList["SOCIALPULSE"] = function(input)
         CP:Print(CP:L("HELP_HEADER"))
         CP:Print(CP:L("HELP_OPEN"))
         CP:Print(CP:L("HELP_CONFIG"))
+        CP:Print(CP:L("HELP_FRIENDS"))
+        CP:Print(CP:L("HELP_WATCH"))
+        CP:Print(CP:L("HELP_MUTED"))
         CP:Print(CP:L("HELP_TEST"))
+        CP:Print(CP:L("HELP_DEMO"))
+        CP:Print(CP:L("HELP_CLEARDEMO"))
         CP:Print(CP:L("HELP_THEME"))
+        CP:Print(CP:L("HELP_LANG"))
     end
 end
