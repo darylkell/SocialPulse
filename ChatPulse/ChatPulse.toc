@@ -15,5 +15,6 @@ Core.lua
 UI.lua
 Toast.lua
 Widget.lua
+FriendsOverlay.lua
 Settings.lua
 Minimap.lua

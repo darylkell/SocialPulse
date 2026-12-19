@@ -1,0 +1,1280 @@
+local _, CP = ...
+
+-- Always-On Friends Watchlist Overlay for ChatPulse
+-- Tracks Battle.net friends (plus in-game / manually added characters), shows active character & zone,
+-- highlights unread messages in red, opens ChatPulse conversations on left-click, and lets you
+-- acknowledge/clear unread messages in one click without starting a reply.
+
+local WIDTH = 264
+local HEADER_H = 26
+local ROW_H = 22
+local MAX_ROWS = 14
+local PICK_ROWS = 10
+local PICK_ROW_H = 22
+local CLASS_ICONS = "Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES"
+local STAR_ICON = "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_1:11:11|t "
+
+local FO_DEFAULTS = {
+    watchlistOnly = false,
+    showGameFriends = true,
+    showOffline = false,
+    classIcon = true,
+    transparent = false,
+    onlineSound = false,
+    pos = nil,
+    watchlist = {},
+    manualChars = {},
+    linkedChars = {},
+}
+
+local fo = {}     -- overlay frame & widget refs
+local pk = {}     -- watchlist/options picker refs
+local rows = {}
+local entries = {}
+local visibleEntries = {}
+local byKey = {}
+local alias = {}
+local tagNames = {}
+local gameFriends = {}
+local scrollOffset = 0
+local onlineCount = 0
+local totalUnread = 0
+local wasOnline = {}
+local readyForOnlineAlerts = false
+local refreshQueued = false
+local hoverElapsed = 0
+local pulseElapsed = 0
+
+local function GetDB()
+    if not ChatPulseDB then return nil end
+    if type(ChatPulseDB.friendsOverlay) ~= "table" then
+        ChatPulseDB.friendsOverlay = {}
+    end
+    local db = ChatPulseDB.friendsOverlay
+    for k, v in pairs(FO_DEFAULTS) do
+        if db[k] == nil then
+            db[k] = type(v) == "table" and {} or v
+        end
+    end
+    if type(db.watchlist) ~= "table" then db.watchlist = {} end
+    if type(db.manualChars) ~= "table" then db.manualChars = {} end
+    if type(db.linkedChars) ~= "table" then db.linkedChars = {} end
+    return db
+end
+
+local function Plain(v)
+    if CP.IsSecret and CP.IsSecret(v) then return nil end
+    return v
+end
+
+local function SafeStr(v)
+    v = Plain(v)
+    if type(v) == "string" and v ~= "" then return v end
+    return nil
+end
+
+local classLookup
+local function ResolveClassFile(localized, file)
+    file = SafeStr(file)
+    if file then return file end
+    localized = SafeStr(localized)
+    if not localized then return nil end
+    if not classLookup then
+        classLookup = {}
+        for _, tbl in ipairs({ LOCALIZED_CLASS_NAMES_MALE or {}, LOCALIZED_CLASS_NAMES_FEMALE or {} }) do
+            for token, name in pairs(tbl) do
+                classLookup[name] = token
+            end
+        end
+    end
+    return classLookup[localized]
+end
+
+local function CharKey(name)
+    name = SafeStr(name)
+    if not name then return nil, nil end
+    local short = CP:StripRealm(name):gsub("\194\160", " "):gsub("^%s+", ""):gsub("%s+$", "")
+    if short == "" then return nil, nil end
+    return "c:" .. string.lower(short), short
+end
+
+local function OwnerOf(ck, short)
+    if not ck then return nil end
+    local bk = alias[ck]
+    if not bk and short then
+        local low = string.lower(short)
+        bk = tagNames[low]
+        if bk == false then bk = nil end
+        if bk then alias[ck] = bk end
+    end
+    return bk and byKey[bk] or nil
+end
+
+local function IsWowGame(g)
+    return type(g) == "table"
+        and Plain(g.isOnline) == true
+        and Plain(g.clientProgram) == (BNET_CLIENT_WOW or "WoW")
+end
+
+-- Gather all ChatPulse conversations that belong to a friend row (B.net + linked characters)
+local function GetMatchingConversations(e)
+    local matched = {}
+    if not e or not ChatPulseDB or not ChatPulseDB.conversations then return matched end
+
+    local db = GetDB()
+    local charSet = {}
+    if e.charShortLower then charSet[e.charShortLower] = true end
+    if e.shortLower then charSet[e.shortLower] = true end
+    if e.isBNet and db then
+        for ck, bk in pairs(db.linkedChars) do
+            if bk == e.key then
+                charSet[ck:sub(3)] = true
+            end
+        end
+        for ck, bk in pairs(alias) do
+            if bk == e.key then
+                charSet[ck:sub(3)] = true
+            end
+        end
+    end
+
+    local bnNameLow = e.bnName and string.lower(e.bnName) or nil
+    local tagLow = e.tag and string.lower(e.tag) or nil
+    local seenConv = {}
+
+    for _, conv in pairs(ChatPulseDB.conversations) do
+        if conv and not seenConv[conv.key] then
+            local hit = false
+            if e.isBNet and conv.isBNet then
+                if e.bnetID and conv.bnetID and tostring(conv.bnetID) == tostring(e.bnetID) then
+                    hit = true
+                else
+                    local cname = conv.name and string.lower(conv.name) or nil
+                    if cname and (cname == bnNameLow or cname == tagLow) then
+                        hit = true
+                    end
+                end
+            elseif not conv.isBNet then
+                local cshort = conv.name and string.lower(CP:StripRealm(conv.name)) or nil
+                if cshort and charSet[cshort] then
+                    hit = true
+                end
+            end
+            if hit then
+                seenConv[conv.key] = true
+                matched[#matched + 1] = conv
+            end
+        end
+    end
+    return matched
+end
+
+local function ComputeUnread(e)
+    local count = 0
+    local msgs = {}
+    for _, conv in ipairs(GetMatchingConversations(e)) do
+        if not conv.muted and (conv.unread or 0) > 0 then
+            count = count + (conv.unread or 0)
+            local list = conv.messages or {}
+            local startIdx = math.max(1, #list - (conv.unread or 1) + 1)
+            for i = startIdx, #list do
+                local m = list[i]
+                if m and m.dir == "in" then
+                    msgs[#msgs + 1] = m
+                end
+            end
+        end
+    end
+    table.sort(msgs, function(a, b) return (a.time or 0) < (b.time or 0) end)
+    while #msgs > 5 do table.remove(msgs, 1) end
+    return count, msgs
+end
+
+local function MarkEntryRead(e, hideToast)
+    if not e then return false end
+    local changed = false
+    for _, conv in ipairs(GetMatchingConversations(e)) do
+        if (conv.unread or 0) > 0 then
+            CP:MarkRead(conv.key)
+            changed = true
+        end
+    end
+    if changed then
+        if hideToast and CP.HideToast then CP:HideToast() end
+        if CP.RefreshUI then CP:RefreshUI() end
+        if CP.RefreshPopouts then CP:RefreshPopouts() end
+        if CP.RefreshFriendsOverlay then CP:RefreshFriendsOverlay() end
+    end
+    return changed
+end
+
+local function OpenEntryChat(e)
+    if not e then return end
+
+    -- If there is already an unread conversation for this person, open the most recent unread thread
+    local bestConv, bestTime = nil, -1
+    for _, conv in ipairs(GetMatchingConversations(e)) do
+        if (conv.unread or 0) > 0 and (conv.lastTime or 0) > bestTime then
+            bestConv = conv
+            bestTime = conv.lastTime or 0
+        end
+    end
+
+    local targetKey = bestConv and bestConv.key or nil
+
+    if not targetKey then
+        if e.isBNet and e.bnetID then
+            local conv = CP:GetOrCreateConversation(e.bnName or e.name, true, e.bnetID, nil)
+            if conv then
+                conv.isRequest = false
+                conv.online = e.online
+                if e.classFile then conv.classFile = e.classFile end
+                if e.zone then conv.zone = e.zone end
+                if e.level then conv.level = e.level end
+                targetKey = conv.key
+            end
+        elseif e.whisper then
+            local conv = CP:GetOrCreateConversation(e.whisper, false, nil, nil)
+            if conv then
+                conv.isRequest = false
+                conv.online = e.online
+                if e.classFile then conv.classFile = e.classFile end
+                if e.zone then conv.zone = e.zone end
+                if e.level then conv.level = e.level end
+                targetKey = conv.key
+            end
+        end
+    end
+
+    MarkEntryRead(e, true)
+    if targetKey then
+        CP:OpenConversationPreferred(targetKey, true)
+    end
+end
+
+local function IsEntryWanted(db, e)
+    if db.watchlistOnly then
+        return db.watchlist[e.key] == true
+    end
+    return true
+end
+
+local function ScanFriends()
+    local db = GetDB()
+    if not db then return end
+
+    local list, seen = {}, {}
+    wipe(byKey)
+    wipe(alias)
+    wipe(tagNames)
+    wipe(gameFriends)
+
+    -- 1. Battle.net friends
+    if BNGetNumFriends and C_BattleNet and C_BattleNet.GetFriendAccountInfo then
+        local okN, count = pcall(BNGetNumFriends)
+        count = okN and tonumber(Plain(count)) or 0
+        for i = 1, count do
+            local okA, a = pcall(C_BattleNet.GetFriendAccountInfo, i)
+            if okA and type(a) == "table" then
+                local g = type(a.gameAccountInfo) == "table" and a.gameAccountInfo or {}
+                if not IsWowGame(g) or (WOW_PROJECT_ID and Plain(g.wowProjectID) ~= WOW_PROJECT_ID) then
+                    local okGCount, gn = pcall(C_BattleNet.GetFriendNumGameAccounts, i)
+                    gn = okGCount and tonumber(Plain(gn)) or 0
+                    for j = 1, gn do
+                        local okG, g2 = pcall(C_BattleNet.GetFriendGameAccountInfo, i, j)
+                        if okG and IsWowGame(g2) then
+                            local sameProj = (not WOW_PROJECT_ID) or (Plain(g2.wowProjectID) == WOW_PROJECT_ID)
+                            if sameProj or not IsWowGame(g) then g = g2 end
+                            if sameProj then break end
+                        end
+                    end
+                end
+
+                local bnetID = Plain(a.bnetAccountID)
+                local tag = SafeStr(a.battleTag)
+                local accName = SafeStr(a.accountName)
+                local key = "b:" .. (tag or accName or tostring(bnetID or i))
+                if not seen[key] then
+                    local online = Plain(g.isOnline) == true
+                    local inGame = IsWowGame(g)
+                    local charName = inGame and SafeStr(g.characterName) or nil
+                    local level = inGame and Plain(g.characterLevel) or nil
+                    local area = inGame and SafeStr(g.areaName) or nil
+                    local realm = inGame and SafeStr(g.realmName) or nil
+                    local cf = inGame and ResolveClassFile(g.className, g.classToken) or nil
+
+                    local e = {
+                        key = key,
+                        isBNet = true,
+                        bnetID = bnetID,
+                        tag = tag,
+                        bnName = accName,
+                        name = accName or (tag and tag:match("^([^#]+)")) or "?",
+                        sortName = string.lower(accName or tag or ""),
+                        online = online,
+                        inGame = inGame,
+                        away = Plain(a.isAFK) == true or Plain(g.isGameAFK) == true,
+                        busy = Plain(a.isDND) == true or Plain(g.isGameBusy) == true,
+                        classFile = cf,
+                        level = level,
+                        zone = area,
+                        note = SafeStr(a.note),
+                    }
+
+                    local tn = tag and tag:match("^([^#]+)")
+                    if tn then
+                        tn = string.lower(tn)
+                        if tagNames[tn] == nil then tagNames[tn] = key else tagNames[tn] = false end
+                    end
+
+                    if charName then
+                        local ck, short = CharKey(charName)
+                        e.charName = short or charName
+                        e.charShortLower = short and string.lower(short) or nil
+                        e.sub = e.charName
+                            .. (level and (" " .. tostring(level)) or "")
+                            .. (area and (" - " .. area) or "")
+                        local myRealm = GetRealmName and GetRealmName()
+                        if realm and myRealm and realm ~= myRealm
+                            and not (GetNormalizedRealmName and realm == GetNormalizedRealmName()) then
+                            e.whisper = charName .. "-" .. realm:gsub("[%s%-]", "")
+                        else
+                            e.whisper = charName
+                        end
+                        if ck then
+                            alias[ck] = key
+                            db.linkedChars[ck] = key
+                        end
+                    elseif online then
+                        e.sub = SafeStr(g.richPresence) or "Battle.net"
+                    else
+                        e.sub = "Offline"
+                    end
+
+                    seen[key] = true
+                    byKey[key] = e
+                    list[#list + 1] = e
+                end
+            end
+        end
+    end
+
+    -- Restore remembered character -> B.net links
+    for ck, bk in pairs(db.linkedChars) do
+        if byKey[bk] then alias[ck] = bk end
+    end
+
+    -- 2. In-game character friends (and stealth-online reveal for B.net friends appearing offline)
+    if C_FriendList and C_FriendList.GetNumFriends and C_FriendList.GetFriendInfoByIndex then
+        local okN, count = pcall(C_FriendList.GetNumFriends)
+        count = okN and tonumber(Plain(count)) or 0
+        for i = 1, count do
+            local okF, f = pcall(C_FriendList.GetFriendInfoByIndex, i)
+            if okF and type(f) == "table" then
+                local ck, short = CharKey(f.name)
+                local online = Plain(f.connected) == true
+                local level = Plain(f.level)
+                local area = SafeStr(f.area)
+                local cf = ResolveClassFile(f.className)
+                if ck then
+                    gameFriends[ck] = {
+                        name = SafeStr(f.name) or short,
+                        short = short,
+                        online = online,
+                        away = Plain(f.afk) == true,
+                        busy = Plain(f.dnd) == true,
+                        level = level,
+                        zone = area,
+                        classFile = cf,
+                        note = SafeStr(f.notes),
+                    }
+                end
+
+                local owner = OwnerOf(ck, short)
+                if owner then
+                    if online and not owner.inGame then
+                        owner.online = true
+                        owner.inGame = true
+                        owner.hiddenOnline = true
+                        owner.charName = short
+                        owner.charShortLower = short and string.lower(short) or nil
+                        owner.whisper = SafeStr(f.name) or short
+                        owner.level = level
+                        owner.zone = area
+                        owner.classFile = cf or owner.classFile
+                        owner.sub = (short or "")
+                            .. (level and (" " .. tostring(level)) or "")
+                            .. (area and (" - " .. area) or "")
+                    end
+                elseif ck and not seen[ck] and (db.showGameFriends or db.manualChars[ck] or db.watchlist[ck]) then
+                    local e = {
+                        key = ck,
+                        isBNet = false,
+                        isManual = db.manualChars[ck] ~= nil,
+                        name = short,
+                        shortLower = string.lower(short),
+                        sortName = string.lower(short),
+                        whisper = SafeStr(f.name) or short,
+                        online = online,
+                        inGame = online,
+                        away = Plain(f.afk) == true,
+                        busy = Plain(f.dnd) == true,
+                        classFile = cf,
+                        level = level,
+                        zone = area,
+                        note = SafeStr(f.notes),
+                        sub = online and (((level and tostring(level) or "") .. (area and (" - " .. area) or "")):gsub("^ %- ", "")) or "Offline",
+                    }
+                    seen[ck] = true
+                    list[#list + 1] = e
+                end
+            end
+        end
+    end
+
+    -- 3. Guild roster check: reveal linked alts & manually tracked guild characters
+    if IsInGuild and IsInGuild() and GetNumGuildMembers and GetGuildRosterInfo then
+        local gCount = tonumber(Plain(GetNumGuildMembers())) or 0
+        for i = 1, gCount do
+            local gName, _, _, gLevel, gClass, gZone, _, _, gOnline, _, gToken = GetGuildRosterInfo(i)
+            if Plain(gOnline) == true then
+                local ck, short = CharKey(gName)
+                local owner = OwnerOf(ck, short)
+                if owner and not owner.inGame then
+                    owner.online = true
+                    owner.inGame = true
+                    owner.hiddenOnline = true
+                    owner.charName = short
+                    owner.charShortLower = short and string.lower(short) or nil
+                    owner.whisper = SafeStr(gName) or short
+                    owner.level = Plain(gLevel)
+                    owner.zone = SafeStr(gZone)
+                    owner.classFile = ResolveClassFile(gClass, gToken) or owner.classFile
+                    owner.sub = (short or "")
+                        .. (owner.level and (" " .. tostring(owner.level)) or "")
+                        .. (owner.zone and (" - " .. owner.zone) or "")
+                elseif ck and db.manualChars[ck] and not seen[ck] then
+                    local lvl = Plain(gLevel)
+                    local zn = SafeStr(gZone)
+                    local e = {
+                        key = ck,
+                        isBNet = false,
+                        isManual = true,
+                        name = short,
+                        shortLower = string.lower(short),
+                        sortName = string.lower(short),
+                        whisper = SafeStr(gName) or short,
+                        online = true,
+                        inGame = true,
+                        classFile = ResolveClassFile(gClass, gToken),
+                        level = lvl,
+                        zone = zn,
+                        sub = ((lvl and tostring(lvl) or "") .. (zn and (" - " .. zn) or "")):gsub("^ %- ", ""),
+                    }
+                    seen[ck] = true
+                    list[#list + 1] = e
+                end
+            end
+        end
+    end
+
+    -- 4. Manually added character names not currently seen in friends/guild
+    for ck, rawName in pairs(db.manualChars) do
+        if not seen[ck] and not alias[ck] then
+            local _, short = CharKey(rawName)
+            short = short or ck:sub(3)
+            seen[ck] = true
+            list[#list + 1] = {
+                key = ck,
+                isBNet = false,
+                isManual = true,
+                name = short,
+                shortLower = string.lower(short),
+                sortName = string.lower(short),
+                whisper = rawName,
+                online = false,
+                inGame = false,
+                sub = "Offline",
+            }
+        end
+    end
+
+    -- Compute unread counts, online sound alerts, and sort
+    onlineCount = 0
+    totalUnread = 0
+    local nowOnline = {}
+
+    for _, e in ipairs(list) do
+        e.unread, e.unreadMsgs = ComputeUnread(e)
+        local wanted = IsEntryWanted(db, e)
+        if wanted then
+            totalUnread = totalUnread + e.unread
+        end
+        if e.online then
+            nowOnline[e.key] = true
+            if wanted then
+                onlineCount = onlineCount + 1
+                if readyForOnlineAlerts and db.onlineSound and not wasOnline[e.key] then
+                    CP:Print("|cff38BDF8ChatPulse:|r " .. e.name .. " is now online.")
+                    if PlaySound then
+                        pcall(PlaySound, (SOUNDKIT and SOUNDKIT.UI_BNET_TOAST) or 18019, "Master")
+                    end
+                end
+            end
+        end
+    end
+    wasOnline = nowOnline
+
+    table.sort(list, function(a, b)
+        local ra = (a.unread > 0 and 0) or (a.inGame and 1) or (a.online and 2) or 3
+        local rb = (b.unread > 0 and 0) or (b.inGame and 1) or (b.online and 2) or 3
+        if ra ~= rb then return ra < rb end
+        local wa = (db.watchlist[a.key] or a.isManual) and 0 or 1
+        local wb = (db.watchlist[b.key] or b.isManual) and 0 or 1
+        if wa ~= wb then return wa < wb end
+        if a.sortName ~= b.sortName then return a.sortName < b.sortName end
+        return a.key < b.key
+    end)
+
+    entries = list
+end
+
+local function ApplyChromeVisibility(showChrome)
+    if not fo.frame then return end
+    if fo.frame._cpPanelBg then fo.frame._cpPanelBg:SetShown(showChrome) end
+    if fo.frame._cpTileTex then
+        local t = CP:GetTheme()
+        fo.frame._cpTileTex:SetShown(showChrome and t.tileTex ~= nil)
+    end
+    if fo.divider then fo.divider:SetShown(showChrome) end
+    local a = showChrome and 1 or 0
+    if fo.title then fo.title:SetAlpha(a) end
+    if fo.pickBtn then fo.pickBtn:SetAlpha(a) end
+    if fo.closeBtn then fo.closeBtn:SetAlpha(a) end
+end
+
+local function OnOverlayUpdate(self, elapsed)
+    local db = GetDB()
+    if db and db.transparent then
+        hoverElapsed = hoverElapsed + elapsed
+        if hoverElapsed >= 0.08 then
+            hoverElapsed = 0
+            local over = self:IsMouseOver() and true or false
+            if over ~= self._isHover then
+                self._isHover = over
+                ApplyChromeVisibility(over)
+            end
+        end
+    end
+
+    if totalUnread > 0 then
+        pulseElapsed = pulseElapsed + elapsed
+        local pulse = 0.28 + 0.16 * math.sin(pulseElapsed * 4.5)
+        for i = 1, #rows do
+            local r = rows[i]
+            if r:IsShown() and r.entry and r.entry.unread > 0 then
+                r.unreadBg:SetColorTexture(0.92, 0.14, 0.18, pulse)
+                r.unreadBorder:SetColorTexture(1.0, 0.28, 0.32, math.min(1, pulse + 0.45))
+            end
+        end
+    end
+end
+
+local function UpdateOverlayOnUpdateScript()
+    if not fo.frame then return end
+    local db = GetDB()
+    local needsUpdate = (db and db.transparent) or (totalUnread > 0)
+    fo.frame:SetScript("OnUpdate", needsUpdate and OnOverlayUpdate or nil)
+end
+
+local function ShowRowTooltip(btn)
+    local e = btn.entry
+    if not e then return end
+    GameTooltip:SetOwner(btn, "ANCHOR_NONE")
+    GameTooltip:ClearAllPoints()
+    local cx = fo.frame and fo.frame:GetCenter()
+    if cx and cx < (UIParent:GetWidth() / 2) then
+        GameTooltip:SetPoint("TOPLEFT", fo.frame, "TOPRIGHT", 6, 0)
+    else
+        GameTooltip:SetPoint("TOPRIGHT", fo.frame, "TOPLEFT", -6, 0)
+    end
+
+    GameTooltip:AddLine(e.name, 1, 1, 1)
+    if e.tag then GameTooltip:AddLine(e.tag, 0.51, 0.77, 1) end
+    if e.sub and e.sub ~= "" then GameTooltip:AddLine(e.sub, 0.85, 0.88, 0.94) end
+    if e.hiddenOnline then GameTooltip:AddLine("Appearing offline on Battle.net", 1, 0.65, 0.2) end
+    if e.note then GameTooltip:AddLine(e.note, 1, 0.82, 0, true) end
+
+    if e.unread > 0 then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(string.format("%d unread message%s:", e.unread, e.unread == 1 and "" or "s"), 1, 0.35, 0.35)
+        for _, m in ipairs(e.unreadMsgs or {}) do
+            local ts = m.time and date("%H:%M", m.time) or ""
+            GameTooltip:AddLine("|cff94A3B8" .. ts .. "|r " .. tostring(m.text or ""), 1, 0.72, 0.95, true)
+        end
+    end
+
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddLine("Left-click: Open ChatPulse chat", 0.45, 0.85, 1)
+    if e.unread > 0 then
+        GameTooltip:AddLine("Right-click or [OK]: Mark read (no reply)", 0.35, 0.95, 0.55)
+    end
+    GameTooltip:AddLine("Ctrl+Click: Toggle watchlist star", 0.72, 0.76, 0.84)
+    GameTooltip:Show()
+end
+
+local function CreateRow(i)
+    if rows[i] then return rows[i] end
+    local r = CreateFrame("Button", nil, fo.frame)
+    r:SetHeight(ROW_H)
+    r:SetPoint("TOPLEFT", fo.frame, "TOPLEFT", 6, -HEADER_H - 4 - (i - 1) * ROW_H)
+    r:SetPoint("TOPRIGHT", fo.frame, "TOPRIGHT", -6, -HEADER_H - 4 - (i - 1) * ROW_H)
+    r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+
+    -- Unread red glow + left accent bar
+    r.unreadBg = r:CreateTexture(nil, "BACKGROUND")
+    r.unreadBg:SetAllPoints()
+    r.unreadBg:SetColorTexture(0.92, 0.14, 0.18, 0.34)
+    r.unreadBg:Hide()
+
+    r.unreadBorder = r:CreateTexture(nil, "BORDER")
+    r.unreadBorder:SetPoint("TOPLEFT", r, "TOPLEFT", 0, 0)
+    r.unreadBorder:SetPoint("BOTTOMLEFT", r, "BOTTOMLEFT", 0, 0)
+    r.unreadBorder:SetWidth(3)
+    r.unreadBorder:SetColorTexture(1.0, 0.28, 0.32, 0.95)
+    r.unreadBorder:Hide()
+
+    local hl = r:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetColorTexture(1, 1, 1, 0.10)
+
+    r.status = r:CreateTexture(nil, "ARTWORK")
+    r.status:SetSize(13, 13)
+    r.status:SetPoint("LEFT", r, "LEFT", 5, 0)
+
+    r.classIcon = r:CreateTexture(nil, "ARTWORK")
+    r.classIcon:SetSize(14, 14)
+    r.classIcon:SetPoint("LEFT", r.status, "RIGHT", 3, 0)
+    r.classIcon:SetTexture(CLASS_ICONS)
+    r.classIcon:Hide()
+
+    -- Explicit Acknowledge button (only visible when unread > 0)
+    r.ackBtn = CreateFrame("Button", nil, r)
+    r.ackBtn:SetSize(18, 18)
+    r.ackBtn:SetPoint("RIGHT", r, "RIGHT", -2, 0)
+    r.ackBtn.bg = r.ackBtn:CreateTexture(nil, "BACKGROUND")
+    r.ackBtn.bg:SetAllPoints()
+    r.ackBtn.bg:SetTexture(CP.TEX.CIRCLE_DOT)
+    r.ackBtn.bg:SetVertexColor(0.14, 0.62, 0.34, 0.90)
+    r.ackBtn.txt = r.ackBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.ackBtn.txt:SetPoint("CENTER", 0, 0)
+    r.ackBtn.txt:SetText("OK")
+    CP:TrackFont(r.ackBtn.txt, 8)
+    r.ackBtn:SetScript("OnEnter", function(selfBtn)
+        selfBtn.bg:SetVertexColor(0.20, 0.82, 0.46, 1.0)
+        GameTooltip:SetOwner(selfBtn, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Mark read without replying", 0.35, 1.0, 0.55)
+        GameTooltip:Show()
+    end)
+    r.ackBtn:SetScript("OnLeave", function(selfBtn)
+        selfBtn.bg:SetVertexColor(0.14, 0.62, 0.34, 0.90)
+        GameTooltip:Hide()
+    end)
+    r.ackBtn:SetScript("OnClick", function()
+        if r.entry then MarkEntryRead(r.entry, true) end
+    end)
+    r.ackBtn:Hide()
+
+    r.badge = r:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    r.badge:SetPoint("RIGHT", r.ackBtn, "LEFT", -4, 0)
+    CP:TrackFont(r.badge, 10)
+
+    r.name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.name:SetPoint("LEFT", r.status, "RIGHT", 5, 0)
+    r.name:SetWidth(94)
+    r.name:SetJustifyH("LEFT")
+    r.name:SetWordWrap(false)
+    CP:TrackFont(r.name, 11)
+
+    r.sub = r:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    r.sub:SetPoint("LEFT", r.name, "RIGHT", 4, 0)
+    r.sub:SetPoint("RIGHT", r, "RIGHT", -6, 0)
+    r.sub:SetJustifyH("LEFT")
+    r.sub:SetWordWrap(false)
+    CP:TrackFont(r.sub, 10)
+
+    r:SetScript("OnEnter", ShowRowTooltip)
+    r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    r:SetScript("OnClick", function(selfRow, mouseBtn)
+        local e = selfRow.entry
+        if not e then return end
+        local db = GetDB()
+        if IsControlKeyDown() and db then
+            db.watchlist[e.key] = (not db.watchlist[e.key]) and true or nil
+            CP:RefreshFriendsOverlay()
+            return
+        end
+        if mouseBtn == "RightButton" or IsShiftKeyDown() then
+            if e.unread > 0 then
+                MarkEntryRead(e, true)
+            end
+            return
+        end
+        OpenEntryChat(e)
+    end)
+
+    rows[i] = r
+    return r
+end
+
+local function RenderOverlay()
+    if not fo.frame or not fo.frame:IsShown() then return end
+    local db = GetDB()
+    if not db then return end
+
+    wipe(visibleEntries)
+    for _, e in ipairs(entries) do
+        local wanted = IsEntryWanted(db, e)
+        if wanted and (e.unread > 0 or e.online or db.showOffline) then
+            visibleEntries[#visibleEntries + 1] = e
+        end
+    end
+
+    local total = #visibleEntries
+    local visible = math.min(total, MAX_ROWS)
+    scrollOffset = math.max(0, math.min(scrollOffset, math.max(0, total - visible)))
+
+    local t = CP:GetTheme()
+    local modeTag = db.watchlistOnly and "Watch" or "Friends"
+    if totalUnread > 0 then
+        fo.title:SetText("|cff" .. (t.accentHex or "38BDF8") .. modeTag .. "|r |cff94A3B8(" .. onlineCount .. ")|r |cffFF5555• " .. totalUnread .. "|r")
+    else
+        fo.title:SetText("|cff" .. (t.accentHex or "38BDF8") .. modeTag .. "|r |cff94A3B8(" .. onlineCount .. ")|r")
+    end
+
+    fo.empty:SetShown(total == 0)
+    if total == 0 then
+        fo.empty:SetText(db.watchlistOnly and "No watched friends online." or "No friends online.")
+    end
+
+    for i = 1, math.max(visible, #rows) do
+        local e = (i <= visible) and visibleEntries[i + scrollOffset] or nil
+        if e then
+            local r = CreateRow(i)
+            r.entry = e
+
+            local icon = "Interface\\FriendsFrame\\StatusIcon-Online"
+            if not e.online then
+                icon = "Interface\\FriendsFrame\\StatusIcon-Offline"
+            elseif e.busy then
+                icon = "Interface\\FriendsFrame\\StatusIcon-DnD"
+            elseif e.away then
+                icon = "Interface\\FriendsFrame\\StatusIcon-Away"
+            end
+            r.status:SetTexture(icon)
+
+            local tc = db.classIcon and e.online and e.classFile and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[e.classFile] or nil
+            if tc then
+                r.classIcon:SetTexCoord(tc[1] + 0.02, tc[2] - 0.02, tc[3] + 0.02, tc[4] - 0.02)
+                r.classIcon:Show()
+            else
+                r.classIcon:Hide()
+            end
+
+            r.name:ClearAllPoints()
+            r.name:SetPoint("LEFT", r.status, "RIGHT", tc and 20 or 5, 0)
+            local starPrefix = (not db.watchlistOnly and db.watchlist[e.key]) and STAR_ICON or ""
+            r.name:SetText(starPrefix .. e.name)
+
+            if not e.online then
+                r.name:SetTextColor(0.50, 0.54, 0.62)
+            elseif e.classFile then
+                local cr, cg, cb = CP:GetClassColorRGB(e.classFile)
+                r.name:SetTextColor(cr, cg, cb)
+            elseif e.isBNet then
+                r.name:SetTextColor(0.38, 0.78, 1.00)
+            else
+                r.name:SetTextColor(0.95, 0.96, 0.98)
+            end
+
+            r.sub:SetText(e.sub or "")
+            if e.hiddenOnline then
+                r.sub:SetTextColor(1.0, 0.68, 0.22)
+            elseif e.online then
+                r.sub:SetTextColor(0.62, 0.68, 0.78)
+            else
+                r.sub:SetTextColor(0.42, 0.45, 0.52)
+            end
+
+            r.sub:ClearAllPoints()
+            r.sub:SetPoint("LEFT", r.name, "RIGHT", 4, 0)
+            if e.unread > 0 then
+                r.unreadBg:Show()
+                r.unreadBorder:Show()
+                r.ackBtn:Show()
+                r.badge:SetText("|cffFF5A5A" .. tostring(e.unread) .. "|r")
+                r.sub:SetPoint("RIGHT", r.badge, "LEFT", -4, 0)
+            else
+                r.unreadBg:Hide()
+                r.unreadBorder:Hide()
+                r.ackBtn:Hide()
+                r.badge:SetText("")
+                r.sub:SetPoint("RIGHT", r, "RIGHT", -5, 0)
+            end
+
+            r:Show()
+            if GameTooltip:IsOwned(r) then ShowRowTooltip(r) end
+        elseif rows[i] then
+            rows[i].entry = nil
+            rows[i]:Hide()
+        end
+    end
+
+    fo.frame:SetHeight(HEADER_H + math.max(1, visible) * ROW_H + 10)
+    UpdateOverlayOnUpdateScript()
+end
+
+---------------------------------------------------------------------------- Watchlist & Options Picker
+local function CreateMiniCheckbox(parent, x, y, label, onToggle)
+    local cb = CreateFrame("CheckButton", nil, parent, "BackdropTemplate")
+    cb:SetSize(14, 14)
+    cb:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+    cb:SetBackdrop(CP.BACKDROP_DARK)
+    cb:SetBackdropColor(0.08, 0.10, 0.15, 0.95)
+    cb:SetBackdropBorderColor(0.35, 0.42, 0.55, 0.85)
+
+    cb.check = cb:CreateTexture(nil, "OVERLAY")
+    cb.check:SetPoint("TOPLEFT", 2.5, -2.5)
+    cb.check:SetPoint("BOTTOMRIGHT", -2.5, 2.5)
+    cb.check:SetColorTexture(0.22, 0.74, 0.97, 0.95)
+    cb.check:Hide()
+
+    cb.text = cb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    cb.text:SetPoint("LEFT", cb, "RIGHT", 6, 0)
+    cb.text:SetText(label)
+    cb.text:SetTextColor(0.88, 0.92, 0.97)
+    CP:TrackFont(cb.text, 10)
+
+    function cb:SetValue(v)
+        self._val = v and true or false
+        self.check:SetShown(self._val)
+    end
+
+    cb:SetScript("OnClick", function(selfBtn)
+        selfBtn:SetValue(not selfBtn._val)
+        if onToggle then onToggle(selfBtn._val) end
+    end)
+    return cb
+end
+
+local function RenderPicker()
+    if not pk.frame or not pk.frame:IsShown() then return end
+    local db = GetDB()
+    if not db then return end
+    local t = CP:GetTheme()
+
+    pk.btnAll._cpActive = not db.watchlistOnly
+    pk.btnWatch._cpActive = db.watchlistOnly
+    CP:StyleButton(pk.btnAll, false)
+    CP:StyleButton(pk.btnWatch, false)
+
+    pk.chkOffline:SetValue(db.showOffline)
+    pk.chkClass:SetValue(db.classIcon)
+    pk.chkGame:SetValue(db.showGameFriends)
+    pk.chkTrans:SetValue(db.transparent)
+    pk.chkSound:SetValue(db.onlineSound)
+
+    for _, cb in ipairs({ pk.chkOffline, pk.chkClass, pk.chkGame, pk.chkTrans, pk.chkSound }) do
+        cb.check:SetColorTexture(t.accent[1], t.accent[2], t.accent[3], 0.95)
+    end
+
+    local sorted = {}
+    for _, e in ipairs(entries) do sorted[#sorted + 1] = e end
+    table.sort(sorted, function(a, b)
+        if a.sortName ~= b.sortName then return a.sortName < b.sortName end
+        return a.key < b.key
+    end)
+    pk.list = sorted
+
+    local maxOff = math.max(0, #sorted - PICK_ROWS)
+    pk.offset = math.max(0, math.min(pk.offset or 0, maxOff))
+
+    for i = 1, PICK_ROWS do
+        local row = pk.rows[i]
+        local e = sorted[i + pk.offset]
+        if e then
+            row.entry = e
+            local watched = db.watchlist[e.key] == true
+            row.cb:SetValue(watched)
+            row.cb.check:SetColorTexture(t.accent[1], t.accent[2], t.accent[3], 0.95)
+            local suffix = e.tag and (" |cff788496" .. e.tag .. "|r") or (e.isManual and " |cff788496(manual)|r" or " |cff788496(char)|r")
+            row.label:SetText(e.name .. suffix)
+            row.delBtn:SetShown(e.isManual == true)
+            row:Show()
+        else
+            row.entry = nil
+            row:Hide()
+        end
+    end
+    pk.scrollHint:SetShown(#sorted > PICK_ROWS)
+end
+
+local function BuildPicker()
+    if pk.frame then return end
+    local f = CreateFrame("Frame", "ChatPulseFriendsPicker", UIParent, "BackdropTemplate")
+    f:SetSize(336, 412)
+    f:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
+    f:SetFrameStrata("DIALOG")
+    f:SetClampedToScreen(true)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:EnableMouseWheel(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    f:Hide()
+    table.insert(UISpecialFrames, "ChatPulseFriendsPicker")
+    pk.frame = f
+    pk.offset = 0
+    pk.rows = {}
+    CP:RegisterFontRoot(f)
+
+    pk.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    pk.title:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -12)
+    pk.title:SetText("Friends Overlay & Watchlist")
+    CP:TrackFont(pk.title, 12)
+
+    local closeBtn = CP:CreateModernBtn(f, 22, 20, "X", function() f:Hide() end)
+    closeBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -10, -10)
+
+    -- Mode switch: All Friends vs Watchlist Only
+    pk.btnAll = CP:CreateModernBtn(f, 150, 22, "All Friends", function()
+        GetDB().watchlistOnly = false
+        CP:RefreshFriendsOverlay()
+    end)
+    pk.btnAll:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -38)
+
+    pk.btnWatch = CP:CreateModernBtn(f, 150, 22, "Watchlist Only", function()
+        GetDB().watchlistOnly = true
+        CP:RefreshFriendsOverlay()
+    end)
+    pk.btnWatch:SetPoint("TOPRIGHT", f, "TOPRIGHT", -14, -38)
+
+    -- Compact options
+    pk.chkOffline = CreateMiniCheckbox(f, 16, -68, "Show offline", function(v)
+        GetDB().showOffline = v
+        CP:RefreshFriendsOverlay()
+    end)
+    pk.chkClass = CreateMiniCheckbox(f, 174, -68, "Class icons", function(v)
+        GetDB().classIcon = v
+        CP:RefreshFriendsOverlay()
+    end)
+    pk.chkGame = CreateMiniCheckbox(f, 16, -88, "In-game friends", function(v)
+        GetDB().showGameFriends = v
+        CP:RefreshFriendsOverlay()
+    end)
+    pk.chkTrans = CreateMiniCheckbox(f, 174, -88, "Transparent mode", function(v)
+        GetDB().transparent = v
+        CP:ApplyFriendsOverlayTheme()
+    end)
+    pk.chkSound = CreateMiniCheckbox(f, 16, -108, "Online sound alert", function(v)
+        GetDB().onlineSound = v
+    end)
+
+    local listHdr = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    listHdr:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -130)
+    listHdr:SetText("Check friends to pin on your Watchlist:")
+    CP:TrackFont(listHdr, 10)
+
+    local btnWatchAll = CP:CreateModernBtn(f, 44, 18, "All", function()
+        local db = GetDB()
+        for _, e in ipairs(pk.list or {}) do db.watchlist[e.key] = true end
+        CP:RefreshFriendsOverlay()
+    end)
+    btnWatchAll:SetPoint("TOPRIGHT", f, "TOPRIGHT", -64, -126)
+
+    local btnWatchNone = CP:CreateModernBtn(f, 46, 18, "None", function()
+        wipe(GetDB().watchlist)
+        CP:RefreshFriendsOverlay()
+    end)
+    btnWatchNone:SetPoint("TOPRIGHT", f, "TOPRIGHT", -14, -126)
+
+    -- Scrollable checklist rows
+    for i = 1, PICK_ROWS do
+        local row = CreateFrame("Frame", nil, f)
+        row:SetHeight(PICK_ROW_H)
+        row:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -148 - (i - 1) * PICK_ROW_H)
+        row:SetPoint("TOPRIGHT", f, "TOPRIGHT", -14, -148 - (i - 1) * PICK_ROW_H)
+
+        row.cb = CreateMiniCheckbox(row, 2, -4, "", function(v)
+            local e = row.entry
+            if not e then return end
+            local db = GetDB()
+            db.watchlist[e.key] = v and true or nil
+            CP:RefreshFriendsOverlay()
+        end)
+
+        row.delBtn = CP:CreateModernBtn(row, 20, 18, "X", function()
+            local e = row.entry
+            if not e then return end
+            local db = GetDB()
+            db.manualChars[e.key] = nil
+            db.watchlist[e.key] = nil
+            CP:RefreshFriendsOverlay()
+        end)
+        row.delBtn:SetPoint("RIGHT", row, "RIGHT", 0, 0)
+        row.delBtn:Hide()
+
+        row.label = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        row.label:SetPoint("LEFT", row.cb, "RIGHT", 8, 0)
+        row.label:SetPoint("RIGHT", row.delBtn, "LEFT", -4, 0)
+        row.label:SetJustifyH("LEFT")
+        row.label:SetWordWrap(false)
+        CP:TrackFont(row.label, 10)
+
+        row:Hide()
+        pk.rows[i] = row
+    end
+
+    pk.scrollHint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    pk.scrollHint:SetPoint("BOTTOM", f, "BOTTOM", 0, 74)
+    pk.scrollHint:SetText("Scroll wheel for more friends")
+    CP:TrackFont(pk.scrollHint, 9)
+    pk.scrollHint:Hide()
+
+    -- Manual character add bar
+    local addBox = CreateFrame("EditBox", nil, f, "BackdropTemplate")
+    addBox:SetSize(226, 22)
+    addBox:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 14, 46)
+    addBox:SetFontObject("GameFontHighlightSmall")
+    addBox:SetTextInsets(8, 8, 0, 0)
+    addBox:SetAutoFocus(false)
+    addBox:SetMaxLetters(48)
+    CP:RegisterThemedInput(addBox)
+    pk.addBox = addBox
+
+    local addPlaceholder = addBox:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    addPlaceholder:SetPoint("LEFT", addBox, "LEFT", 9, 0)
+    addPlaceholder:SetText("Add character name...")
+    CP:TrackFont(addPlaceholder, 10)
+
+    addBox:SetScript("OnTextChanged", function(selfBox)
+        addPlaceholder:SetShown((selfBox:GetText() or "") == "")
+    end)
+    addBox:SetScript("OnEscapePressed", function(selfBox) selfBox:ClearFocus() end)
+
+    local function DoAddChar()
+        local raw = (addBox:GetText() or ""):gsub("^%s+", ""):gsub("%s+$", "")
+        if raw == "" then return end
+        local ck = CharKey(raw)
+        if not ck then return end
+        local db = GetDB()
+        db.manualChars[ck] = raw
+        db.watchlist[ck] = true
+        if not gameFriends[ck] and C_FriendList and C_FriendList.AddFriend then
+            pcall(C_FriendList.AddFriend, raw)
+        end
+        addBox:SetText("")
+        addBox:ClearFocus()
+        CP:RefreshFriendsOverlay()
+    end
+    addBox:SetScript("OnEnterPressed", DoAddChar)
+
+    local addBtn = CP:CreateModernBtn(f, 76, 22, "+ Add", DoAddChar)
+    addBtn:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -14, 46)
+
+    -- Footer actions
+    local markAllBtn = CP:CreateModernBtn(f, 150, 24, "Mark All Read", function()
+        for _, e in ipairs(entries) do
+            if e.unread > 0 then MarkEntryRead(e, true) end
+        end
+    end)
+    markAllBtn:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 14, 14)
+
+    local resetBtn = CP:CreateModernBtn(f, 150, 24, "Reset Position", function()
+        local db = GetDB()
+        db.pos = nil
+        if fo.frame then
+            fo.frame:ClearAllPoints()
+            fo.frame:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -240, -200)
+        end
+    end)
+    resetBtn:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -14, 14)
+
+    f:SetScript("OnMouseWheel", function(_, delta)
+        pk.offset = (pk.offset or 0) - delta * 3
+        RenderPicker()
+    end)
+end
+
+function CP:ToggleFriendsPicker()
+    BuildPicker()
+    if pk.frame:IsShown() then
+        pk.frame:Hide()
+    else
+        CP:ApplyFrameTheme(pk.frame, true)
+        pk.frame:Show()
+        RenderPicker()
+    end
+end
+
+function CP:UpdateFriendsOverlayVisibility()
+    if not fo.frame then return end
+    local show = (ChatPulseDB == nil) or (ChatPulseDB.showFriendsOverlay ~= false)
+    fo.frame:SetShown(show)
+    if show then
+        self:RefreshFriendsOverlay()
+    end
+end
+
+function CP:ToggleFriendsOverlay()
+    if not ChatPulseDB then return end
+    ChatPulseDB.showFriendsOverlay = not (ChatPulseDB.showFriendsOverlay ~= false)
+    self:UpdateFriendsOverlayVisibility()
+    if self.RefreshSettingsUI then self:RefreshSettingsUI() end
+end
+
+function CP:ApplyFriendsOverlayTheme()
+    if not fo.frame then return end
+    local t = self:GetTheme()
+    local db = GetDB()
+    self:ApplyFrameTheme(fo.frame, false)
+    fo.frame:SetScale((ChatPulseDB and ChatPulseDB.scale) or 1.0)
+    if fo.divider then
+        fo.divider:SetVertexColor(t.accent[1], t.accent[2], t.accent[3], t.borderless and 0.12 or 0.42)
+    end
+    if pk.frame then
+        self:ApplyFrameTheme(pk.frame, true)
+        pk.title:SetText("|cff" .. (t.accentHex or "38BDF8") .. "Friends Overlay|r & Watchlist")
+    end
+
+    fo.frame._isHover = nil
+    if db and db.transparent then
+        ApplyChromeVisibility(fo.frame:IsMouseOver() and true or false)
+    else
+        ApplyChromeVisibility(true)
+    end
+    UpdateOverlayOnUpdateScript()
+    RenderOverlay()
+    RenderPicker()
+end
+
+function CP:RefreshFriendsOverlay()
+    if not fo.frame then return end
+    ScanFriends()
+    RenderOverlay()
+    RenderPicker()
+end
+
+local function QueueRefresh()
+    if refreshQueued then return end
+    refreshQueued = true
+    if C_Timer and C_Timer.After then
+        C_Timer.After(0.25, function()
+            refreshQueued = false
+            CP:RefreshFriendsOverlay()
+        end)
+    else
+        refreshQueued = false
+        CP:RefreshFriendsOverlay()
+    end
+end
+
+function CP:InitFriendsOverlay()
+    if fo.frame then return end
+    local db = GetDB()
+
+    local f = CreateFrame("Frame", "ChatPulseFriendsOverlay", UIParent, "BackdropTemplate")
+    f:SetSize(WIDTH, HEADER_H + ROW_H + 10)
+    f:SetFrameStrata("MEDIUM")
+    f:SetClampedToScreen(true)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:EnableMouseWheel(true)
+    f:RegisterForDrag("LeftButton")
+    if db and db.pos then
+        f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", db.pos[1], db.pos[2])
+    else
+        f:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -240, -200)
+    end
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", function(selfFrame)
+        selfFrame:StopMovingOrSizing()
+        local x, y = selfFrame:GetLeft(), selfFrame:GetTop()
+        if x and y then
+            GetDB().pos = { x, y }
+            selfFrame:ClearAllPoints()
+            selfFrame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x, y)
+        end
+    end)
+    f:SetScript("OnMouseWheel", function(_, delta)
+        scrollOffset = scrollOffset - delta
+        RenderOverlay()
+    end)
+
+    fo.frame = f
+    self:RegisterFontRoot(f)
+
+    fo.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    fo.title:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -8)
+    fo.title:SetJustifyH("LEFT")
+    self:TrackFont(fo.title, 11)
+
+    fo.closeBtn = self:CreateModernBtn(f, 18, 18, "X", function()
+        CP:ToggleFriendsOverlay()
+    end)
+    fo.closeBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -6, -4)
+
+    fo.pickBtn = self:CreateModernBtn(f, 44, 18, "List", function()
+        CP:ToggleFriendsPicker()
+    end)
+    fo.pickBtn:SetPoint("RIGHT", fo.closeBtn, "LEFT", -4, 0)
+
+    fo.divider = self:CreateGlowDivider(f)
+    fo.divider:SetPoint("TOPLEFT", f, "TOPLEFT", 8, -HEADER_H)
+    fo.divider:SetPoint("TOPRIGHT", f, "TOPRIGHT", -8, -HEADER_H)
+
+    fo.empty = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    fo.empty:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -HEADER_H - 7)
+    fo.empty:SetText("No friends online.")
+    self:TrackFont(fo.empty, 10)
+    fo.empty:Hide()
+
+    -- Friend list & presence events
+    local ev = CreateFrame("Frame")
+    for _, eventName in ipairs({
+        "FRIENDLIST_UPDATE",
+        "BN_FRIEND_INFO_CHANGED",
+        "BN_FRIEND_ACCOUNT_ONLINE",
+        "BN_FRIEND_ACCOUNT_OFFLINE",
+        "BN_FRIEND_LIST_SIZE_CHANGED",
+        "BN_CONNECTED",
+        "BN_DISCONNECTED",
+        "GUILD_ROSTER_UPDATE",
+        "PLAYER_ENTERING_WORLD",
+    }) do
+        pcall(ev.RegisterEvent, ev, eventName)
+    end
+    ev:SetScript("OnEvent", function(_, event)
+        if event == "PLAYER_ENTERING_WORLD" and C_FriendList and C_FriendList.ShowFriends then
+            pcall(C_FriendList.ShowFriends)
+        end
+        QueueRefresh()
+    end)
+
+    if C_Timer and C_Timer.NewTicker then
+        C_Timer.NewTicker(30, function()
+            if C_FriendList and C_FriendList.ShowFriends then pcall(C_FriendList.ShowFriends) end
+            QueueRefresh()
+        end)
+    end
+    if C_Timer and C_Timer.After then
+        C_Timer.After(6, function()
+            CP:RefreshFriendsOverlay()
+            readyForOnlineAlerts = true
+        end)
+    end
+
+    self:ApplyFriendsOverlayTheme()
+    self:UpdateFriendsOverlayVisibility()
+end

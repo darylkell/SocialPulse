@@ -10,7 +10,7 @@ local themeLabel, themeBtn, themeMenu
 local soundLabel, soundBtn, soundMenu
 local pruneLabel, pruneBtn, pruneMenu
 local opacityLabel, opacitySlider, scaleLabel, scaleSlider
-local chkPlaySound, chkShowToast, chkAutoOpen, chkDefaultPopout, chkPopoutOnReply, chkCombatHide, chkRequests, chkMinimap, chkWidget
+local chkPlaySound, chkShowToast, chkAutoOpen, chkDefaultPopout, chkPopoutOnReply, chkCombatHide, chkRequests, chkMinimap, chkWidget, chkFriendsOverlay
 local chkAutoInvite, chkAutoInviteFriends, autoInviteKwLabel, autoInviteKwBox
 local testBtn, clearBtn
 
@@ -139,6 +139,7 @@ function CP:RefreshSettingsUI()
     chkRequests:SetValue(ChatPulseDB.requestsFilter ~= false)
     chkMinimap:SetValue(ChatPulseDB.showMinimap ~= false)
     chkWidget:SetValue(ChatPulseDB.showWidget ~= false)
+    if chkFriendsOverlay then chkFriendsOverlay:SetValue(ChatPulseDB.showFriendsOverlay ~= false) end
     if chkAutoInvite then chkAutoInvite:SetValue(ChatPulseDB.autoInvite == true) end
     if chkAutoInviteFriends then
         chkAutoInviteFriends:SetValue(ChatPulseDB.autoInviteFriendsOnly ~= false)
@@ -154,7 +155,7 @@ function CP:RefreshSettingsUI()
         autoInviteKwLabel:SetAlpha(ChatPulseDB.autoInvite and 1.0 or 0.55)
     end
 
-    for _, cb in ipairs({ chkPlaySound, chkShowToast, chkAutoOpen, chkDefaultPopout, chkPopoutOnReply, chkCombatHide, chkRequests, chkMinimap, chkWidget, chkAutoInvite, chkAutoInviteFriends }) do
+    for _, cb in ipairs({ chkPlaySound, chkShowToast, chkAutoOpen, chkDefaultPopout, chkPopoutOnReply, chkCombatHide, chkRequests, chkMinimap, chkWidget, chkFriendsOverlay, chkAutoInvite, chkAutoInviteFriends }) do
         if cb then
             cb.check:SetColorTexture(t.accent[1], t.accent[2], t.accent[3], 0.95)
             cb:SetBackdropColor(t.surface[1], t.surface[2], t.surface[3], 0.95)
@@ -203,6 +204,7 @@ function CP:ApplySettingsLanguage()
     chkRequests.text:SetText(self:L("OPT_REQUESTS_FILTER"))
     chkMinimap.text:SetText(self:L("OPT_SHOW_MINIMAP"))
     chkWidget.text:SetText(self:L("OPT_SHOW_WIDGET"))
+    if chkFriendsOverlay then chkFriendsOverlay.text:SetText("Show Friends Overlay") end
     if chkAutoInvite then chkAutoInvite.text:SetText(self:L("OPT_AUTO_INVITE")) end
     if chkAutoInviteFriends then chkAutoInviteFriends.text:SetText(self:L("OPT_AUTO_INVITE_FRIENDS")) end
     if autoInviteKwLabel then autoInviteKwLabel:SetText(self:L("OPT_AUTO_INVITE_KW")) end
@@ -225,7 +227,7 @@ end
 
 function CP:InitSettings()
     local f = CreateFrame("Frame", "ChatPulseSettingsFrame", UIParent, "BackdropTemplate")
-    f:SetSize(386, 560)
+    f:SetSize(386, 584)
     f:SetPoint("CENTER", UIParent, "CENTER", 20, 20)
     f:SetFrameStrata("DIALOG")
     f:SetClampedToScreen(true)
@@ -437,6 +439,7 @@ function CP:InitSettings()
         scaleLabel:SetText(CP:L("OPT_SCALE") .. ": " .. tostring(math.floor(val + 0.5)) .. "%")
         if CP.mainFrame then CP.mainFrame:SetScale(ChatPulseDB.scale) end
         if CP.ApplyPopoutsTheme then CP:ApplyPopoutsTheme() end
+        if CP.ApplyFriendsOverlayTheme then CP:ApplyFriendsOverlayTheme() end
     end)
 
     -- Checkboxes
@@ -455,24 +458,28 @@ function CP:InitSettings()
         ChatPulseDB.showWidget = v
         if CP.UpdateWidgetVisibility then CP:UpdateWidgetVisibility() end
     end)
+    chkFriendsOverlay = CreateCheckbox(f, 16, -430, function(v)
+        ChatPulseDB.showFriendsOverlay = v
+        if CP.UpdateFriendsOverlayVisibility then CP:UpdateFriendsOverlayVisibility() end
+    end)
 
     -- Auto-Invite Keyword Section
-    chkAutoInvite = CreateCheckbox(f, 16, -432, function(v)
+    chkAutoInvite = CreateCheckbox(f, 16, -456, function(v)
         ChatPulseDB.autoInvite = v
         CP:RefreshSettingsUI()
     end)
-    chkAutoInviteFriends = CreateCheckbox(f, 34, -456, function(v)
+    chkAutoInviteFriends = CreateCheckbox(f, 34, -480, function(v)
         ChatPulseDB.autoInviteFriendsOnly = v
     end)
 
     autoInviteKwLabel = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    autoInviteKwLabel:SetPoint("TOPLEFT", f, "TOPLEFT", 34, -484)
+    autoInviteKwLabel:SetPoint("TOPLEFT", f, "TOPLEFT", 34, -508)
     autoInviteKwLabel:SetTextColor(0.84, 0.88, 0.95)
     self:TrackFont(autoInviteKwLabel, 10)
 
     autoInviteKwBox = CreateFrame("EditBox", nil, f, "BackdropTemplate")
     autoInviteKwBox:SetSize(230, 22)
-    autoInviteKwBox:SetPoint("TOPRIGHT", f, "TOPRIGHT", -16, -479)
+    autoInviteKwBox:SetPoint("TOPRIGHT", f, "TOPRIGHT", -16, -503)
     self:RegisterThemedInput(autoInviteKwBox)
     autoInviteKwBox:SetFontObject("GameFontHighlightSmall")
     autoInviteKwBox:SetTextInsets(8, 8, 0, 0)

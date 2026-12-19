@@ -1554,6 +1554,7 @@ function CP:ApplyTheme()
 
     if self.ApplyToastTheme then self:ApplyToastTheme() end
     if self.ApplyWidgetTheme then self:ApplyWidgetTheme() end
+    if self.ApplyFriendsOverlayTheme then self:ApplyFriendsOverlayTheme() end
     if self.ApplyMinimapTheme then self:ApplyMinimapTheme() end
     if self.ApplyPhrasebookTheme then self:ApplyPhrasebookTheme() end
     if self.ApplySettingsTheme then self:ApplySettingsTheme() end

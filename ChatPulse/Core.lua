@@ -143,6 +143,7 @@ local DEFAULTS = {
     customTemplates = {},
     showMinimap = true,
     showWidget = true,
+    showFriendsOverlay = true,
     minimapAngle = 200,
     conversations = {},
     channels = {},
@@ -401,6 +402,7 @@ function CP:MarkRead(key)
         conv.unread = 0
         if self.UpdateMinimapBadge then self:UpdateMinimapBadge() end
         if self.UpdateWidget then self:UpdateWidget() end
+        if self.RefreshFriendsOverlay then self:RefreshFriendsOverlay() end
     end
 end
 
@@ -1704,12 +1706,16 @@ function CP:HandleIncoming(dir, sender, msg, isBNet, bnetID, guid, isTest)
         end
     else
         conv.isRequest = false
+        if (conv.unread or 0) > 0 then
+            self:MarkRead(conv.key)
+        end
     end
 
     if self.RefreshUI then self:RefreshUI() end
     if self.RefreshPopouts then self:RefreshPopouts(conv.key) end
     if self.UpdateMinimapBadge then self:UpdateMinimapBadge() end
     if self.UpdateWidget then self:UpdateWidget() end
+    if self.RefreshFriendsOverlay then self:RefreshFriendsOverlay() end
 end
 
 function CP:SimulateTestWhisper()
@@ -1784,6 +1790,7 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
         if CP.InitUI then CP:InitUI() end
         if CP.InitToast then CP:InitToast() end
         if CP.InitWidget then CP:InitWidget() end
+        if CP.InitFriendsOverlay then CP:InitFriendsOverlay() end
         if CP.InitSettings then CP:InitSettings() end
         if CP.InitMinimap then CP:InitMinimap() end
         if CP.ApplyLanguage then CP:ApplyLanguage() end
@@ -1936,6 +1943,10 @@ SlashCmdList["CHATPULSE"] = function(input)
         if CP.ToggleMainWindow then CP:ToggleMainWindow() end
     elseif cmd == "config" or cmd == "opt" or cmd == "options" or cmd == "settings" then
         if CP.ToggleSettings then CP:ToggleSettings() end
+    elseif cmd == "friends" or cmd == "f" then
+        if CP.ToggleFriendsOverlay then CP:ToggleFriendsOverlay() end
+    elseif cmd == "watch" or cmd == "watchlist" then
+        if CP.ToggleFriendsPicker then CP:ToggleFriendsPicker() end
     elseif cmd == "test" then
         CP:SimulateTestWhisper()
     elseif cmd == "theme" and arg ~= "" then
