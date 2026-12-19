@@ -1211,7 +1211,15 @@ function CP:HandleReplyKeyHook(chatFrame)
     end
 
     if self.HideToast then self:HideToast() end
-    self:OpenConversationPreferred(key, true)
+    -- Defer SetFocus by 1 frame so the triggering 'r' keystroke isn't typed into the EditBox
+    if C_Timer and C_Timer.After then
+        self:OpenConversationPreferred(key, false)
+        C_Timer.After(0, function()
+            self:OpenConversationPreferred(key, true)
+        end)
+    else
+        self:OpenConversationPreferred(key, true)
+    end
 end
 
 function CP:StartNewConversation(targetName)
