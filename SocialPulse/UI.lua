@@ -986,6 +986,7 @@ local function BuildMessageGroups(messages, startIdx, isChannel, activeQLower)
                     sender = m.sender,
                     fullSender = m.fullSender,
                     classFile = m.classFile,
+                    level = m.level,
                     tag = m.tag,
                     firstTime = m.time,
                     lastTime = m.time,
@@ -1000,7 +1001,8 @@ end
 
 local function FormatCompactFeedGroup(g, conv, isChannel, activeQ, theme)
     local isOut = (g.dir == "out")
-    local nameHex = isOut and (theme.accentHex or "EED082") or CP:GetClassHex(isChannel and g.classFile or (conv and conv.classFile))
+    local groupClass = g.classFile or ((not isChannel and not isOut and conv) and conv.classFile) or nil
+    local nameHex = isOut and (theme.accentHex or "EED082") or CP:GetClassHex(groupClass)
     local senderName = isOut and CP:L("YOU") or (g.sender or (conv and (conv.shortName or conv.name)) or "?")
 
     local tagPrefix = ""
@@ -1013,6 +1015,10 @@ local function FormatCompactFeedGroup(g, conv, isChannel, activeQ, theme)
     end
 
     local showLoc = SocialPulseDB and SocialPulseDB.showMsgLocation == true
+    local showClass = SocialPulseDB and SocialPulseDB.showMsgClass == true
+    local showLevel = SocialPulseDB and SocialPulseDB.showMsgLevel == true
+    local classStyle = (SocialPulseDB and SocialPulseDB.msgClassStyle) or "icon"
+
     local dispLines = {}
     local rawLines = {}
     local prevHM = nil
@@ -1025,8 +1031,26 @@ local function FormatCompactFeedGroup(g, conv, isChannel, activeQ, theme)
         local curZone = (showLoc and m.zone and m.zone ~= "") and m.zone or nil
         if idx == 1 then
             local ts = curHM ~= "" and ("|cff64748B" .. curHM .. "|r  ") or ""
+            local mClass = m.classFile or groupClass
+            local mLevel = m.level or g.level
+            local classIconPrefix = ""
+            if showClass and classStyle == "icon" and mClass and CP.GetClassIconMarkup then
+                local ico = CP:GetClassIconMarkup(mClass, 13)
+                if ico then classIconPrefix = ico .. " " end
+            end
+            local infoParts = {}
+            if showLevel and mLevel and mLevel > 0 then
+                infoParts[#infoParts + 1] = tostring(mLevel)
+            end
+            if showClass and classStyle == "text" and mClass and CP.GetClassDisplayName then
+                local cn = CP:GetClassDisplayName(mClass)
+                if cn then
+                    infoParts[#infoParts + 1] = "|cff" .. CP:GetClassHex(mClass) .. cn .. "|r|cff94A3B8"
+                end
+            end
+            local infoTag = (#infoParts > 0) and (" |cff94A3B8(" .. table.concat(infoParts, " ") .. ")|r") or ""
             local locTag = curZone and (" |cff64748B[" .. curZone .. "]|r") or ""
-            table.insert(dispLines, ts .. tagPrefix .. "|cff" .. nameHex .. senderName .. "|r" .. locTag .. "|cff" .. nameHex .. ":|r  |cffF1F5F9" .. disp .. "|r")
+            table.insert(dispLines, ts .. tagPrefix .. classIconPrefix .. "|cff" .. nameHex .. senderName .. "|r" .. infoTag .. locTag .. "|cff" .. nameHex .. ":|r  |cffF1F5F9" .. disp .. "|r")
         else
             local locInline = (curZone and curZone ~= prevZone) and ("|cff64748B[" .. curZone .. "]|r ") or ""
             if curHM ~= "" and curHM ~= prevHM then
@@ -1228,12 +1252,21 @@ function CP:RefreshUI()
         end
     end
 
-    if ui.chkShowLoc then
-        local on = (SocialPulseDB == nil) or (SocialPulseDB.showMsgLocation ~= false)
-        ui.chkShowLoc.check:SetShown(on)
-        ui.chkShowLoc.check:SetColorTexture(t.accent[1], t.accent[2], t.accent[3], 0.95)
-        ui.chkShowLoc:SetBackdropColor(t.surface[1], t.surface[2], t.surface[3], 0.95)
-        ui.chkShowLoc:SetBackdropBorderColor(t.btnBorder[1], t.btnBorder[2], t.btnBorder[3], 0.85)
+    local function SyncTitleCheck(chk, isOn)
+        if not chk then return end
+        chk.check:SetShown(isOn)
+        chk.check:SetColorTexture(t.accent[1], t.accent[2], t.accent[3], 0.95)
+        chk:SetBackdropColor(t.surface[1], t.surface[2], t.surface[3], 0.95)
+        chk:SetBackdropBorderColor(t.btnBorder[1], t.btnBorder[2], t.btnBorder[3], 0.85)
+    end
+    local clsOn = (SocialPulseDB == nil) or (SocialPulseDB.showMsgClass ~= false)
+    SyncTitleCheck(ui.chkShowLoc, (SocialPulseDB == nil) or (SocialPulseDB.showMsgLocation ~= false))
+    SyncTitleCheck(ui.chkShowLevel, (SocialPulseDB == nil) or (SocialPulseDB.showMsgLevel ~= false))
+    SyncTitleCheck(ui.chkShowClass, clsOn)
+    if ui.btnClassStyle then
+        local style = (SocialPulseDB and SocialPulseDB.msgClassStyle) or "icon"
+        ui.btnClassStyle:SetText(style == "text" and "Text" or "Icon")
+        ui.btnClassStyle:SetAlpha(clsOn and 1.0 or 0.42)
     end
 
     -- Branch A: Per-Session Channel Mode (Party / Raid) -> reuse left sidebar for session history!
@@ -1991,9 +2024,9 @@ function CP:InitUI()
     f:SetMovable(true)
     f:SetResizable(true)
     if f.SetResizeBounds then
-        f:SetResizeBounds(560, 340, 1100, 760)
+        f:SetResizeBounds(590, 340, 1100, 760)
     else
-        if f.SetMinResize then f:SetMinResize(560, 340) end
+        if f.SetMinResize then f:SetMinResize(590, 340) end
         if f.SetMaxResize then f:SetMaxResize(1100, 760) end
     end
     f:RegisterForDrag("LeftButton")
@@ -2096,37 +2129,73 @@ function CP:InitUI()
         GameTooltip:Hide()
     end)
 
-    -- Show Sender Location checkbox right on the main chat title bar
-    local locChk = CreateFrame("CheckButton", nil, f, "BackdropTemplate")
-    locChk:SetSize(14, 14)
-    locChk:SetPoint("RIGHT", ui.btnFontDec, "LEFT", -34, 0)
-    locChk:SetBackdrop(BACKDROP_DARK)
-    locChk:SetBackdropColor(0.08, 0.09, 0.13, 0.95)
-    locChk:SetBackdropBorderColor(0.35, 0.40, 0.50, 0.85)
-    locChk.check = locChk:CreateTexture(nil, "OVERLAY")
-    locChk.check:SetPoint("TOPLEFT", locChk, "TOPLEFT", 2.5, -2.5)
-    locChk.check:SetPoint("BOTTOMRIGHT", locChk, "BOTTOMRIGHT", -2.5, 2.5)
-    locChk.check:SetColorTexture(0.22, 0.74, 0.97, 0.95)
-    locChk.lbl = locChk:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    locChk.lbl:SetPoint("LEFT", locChk, "RIGHT", 4, 0)
-    locChk.lbl:SetText("Loc")
-    locChk.lbl:SetTextColor(0.84, 0.88, 0.95)
-    self:TrackFont(locChk.lbl, 10)
-    locChk:SetHitRectInsets(0, -28, -4, -4)
-    locChk:SetScript("OnClick", function()
+    -- Message metadata toggles right on the main chat title bar: Cls [Icon/Text]  Lvl  Loc
+    local function CreateTitleCheck(label, anchorTo, offsetX, hitRight, onClick, tipTitle, tipDesc)
+        local cb = CreateFrame("CheckButton", nil, f, "BackdropTemplate")
+        cb:SetSize(14, 14)
+        cb:SetPoint("RIGHT", anchorTo, "LEFT", offsetX, 0)
+        cb:SetBackdrop(BACKDROP_DARK)
+        cb:SetBackdropColor(0.08, 0.09, 0.13, 0.95)
+        cb:SetBackdropBorderColor(0.35, 0.40, 0.50, 0.85)
+        cb.check = cb:CreateTexture(nil, "OVERLAY")
+        cb.check:SetPoint("TOPLEFT", cb, "TOPLEFT", 2.5, -2.5)
+        cb.check:SetPoint("BOTTOMRIGHT", cb, "BOTTOMRIGHT", -2.5, 2.5)
+        cb.check:SetColorTexture(0.22, 0.74, 0.97, 0.95)
+        cb.lbl = cb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        cb.lbl:SetPoint("LEFT", cb, "RIGHT", 3, 0)
+        cb.lbl:SetText(label)
+        cb.lbl:SetTextColor(0.84, 0.88, 0.95)
+        self:TrackFont(cb.lbl, 10)
+        cb:SetHitRectInsets(0, -hitRight, -4, -4)
+        cb:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        cb:SetScript("OnClick", onClick)
+        cb:SetScript("OnEnter", function(selfBtn)
+            GameTooltip:SetOwner(selfBtn, "ANCHOR_TOP")
+            GameTooltip:SetText(tipTitle, 1, 1, 1)
+            GameTooltip:AddLine(tipDesc, 0.78, 0.84, 0.92, true)
+            GameTooltip:Show()
+        end)
+        cb:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        return cb
+    end
+
+    ui.chkShowLoc = CreateTitleCheck("Loc", ui.btnFontDec, -28, 24, function()
         if not SocialPulseDB then return end
         SocialPulseDB.showMsgLocation = not (SocialPulseDB.showMsgLocation ~= false)
         CP:RefreshUI()
         if CP.RefreshPopouts then CP:RefreshPopouts() end
+    end, "Show Sender Location", "Display each person's zone at the time their message was sent (across Whispers, Guild, Party, Raid, and Pop-outs).")
+
+    ui.chkShowLevel = CreateTitleCheck("Lvl", ui.chkShowLoc, -26, 22, function()
+        if not SocialPulseDB then return end
+        SocialPulseDB.showMsgLevel = not (SocialPulseDB.showMsgLevel ~= false)
+        CP:RefreshUI()
+        if CP.RefreshPopouts then CP:RefreshPopouts() end
+    end, "Show Sender Level", "Display each person's level at the time their message was sent (when known via group, guild, friends, or Battle.net).")
+
+    ui.btnClassStyle = self:CreateModernBtn(f, 30, 16, "Icon", function()
+        if not SocialPulseDB then return end
+        SocialPulseDB.msgClassStyle = (SocialPulseDB.msgClassStyle == "text") and "icon" or "text"
+        CP:RefreshUI()
+        if CP.RefreshPopouts then CP:RefreshPopouts() end
     end)
-    locChk:SetScript("OnEnter", function(selfBtn)
-        GameTooltip:SetOwner(selfBtn, "ANCHOR_TOP")
-        GameTooltip:SetText("Show Sender Location", 1, 1, 1)
-        GameTooltip:AddLine("Display each person's zone at the time their message was sent (across Whispers, Guild, Party, Raid, and Pop-outs).", 0.78, 0.84, 0.92, true)
-        GameTooltip:Show()
+    ui.btnClassStyle:SetPoint("RIGHT", ui.chkShowLevel, "LEFT", -6, 0)
+    self:TrackFont(ui.btnClassStyle.label, 9)
+    AttachBtnTip(ui.btnClassStyle, "Class Display Style", function()
+        local cur = (SocialPulseDB and SocialPulseDB.msgClassStyle == "text") and "Text" or "Icon"
+        return "Currently showing class as " .. cur .. ". Click to toggle between class Icon and Text."
     end)
-    locChk:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    ui.chkShowLoc = locChk
+
+    ui.chkShowClass = CreateTitleCheck("Cls", ui.btnClassStyle, -24, 20, function(_, button)
+        if not SocialPulseDB then return end
+        if button == "RightButton" then
+            SocialPulseDB.msgClassStyle = (SocialPulseDB.msgClassStyle == "text") and "icon" or "text"
+        else
+            SocialPulseDB.showMsgClass = not (SocialPulseDB.showMsgClass ~= false)
+        end
+        CP:RefreshUI()
+        if CP.RefreshPopouts then CP:RefreshPopouts() end
+    end, "Show Sender Class", "Display each person's class at the time their message was sent. Click Icon/Text (or Right-Click) to switch between icon and text.")
 
     -- Glowing neon divider beneath title bar
     ui.topDivider = self:CreateGlowDivider(f)

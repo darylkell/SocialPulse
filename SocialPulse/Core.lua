@@ -148,6 +148,9 @@ local DEFAULTS = {
     showWidget = true,
     showFriendsOverlay = true,
     showMsgLocation = true,
+    showMsgClass = true,
+    showMsgLevel = true,
+    msgClassStyle = "icon",
     minimapAngle = 232,
     conversations = {},
     channels = {},
@@ -234,6 +237,49 @@ function CP:GetClassColorRGB(classFile)
         return c.r, c.g, c.b
     end
     return 0.85, 0.90, 0.96
+end
+
+function CP:GetClassDisplayName(classFile)
+    if not classFile or classFile == "" then return nil end
+    if LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[classFile] then
+        return LOCALIZED_CLASS_NAMES_MALE[classFile]
+    end
+    return classFile:sub(1, 1):upper() .. classFile:sub(2):lower()
+end
+
+function CP:GetClassIconMarkup(classFile, size)
+    if not classFile or not CLASS_ICON_TCOORDS then return nil end
+    local tc = CLASS_ICON_TCOORDS[classFile]
+    if not tc then return nil end
+    local s = size or 13
+    local x1 = math.floor(tc[1] * 256 + 4)
+    local x2 = math.floor(tc[2] * 256 - 4)
+    local y1 = math.floor(tc[3] * 256 + 4)
+    local y2 = math.floor(tc[4] * 256 - 4)
+    return string.format("|TInterface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES:%d:%d:0:0:256:256:%d:%d:%d:%d|t", s, s, x1, x2, y1, y2)
+end
+
+function CP:FormatExportMeta(m)
+    if not m then return "" end
+    local showClass = SocialPulseDB and SocialPulseDB.showMsgClass == true
+    local showLevel = SocialPulseDB and SocialPulseDB.showMsgLevel == true
+    local showLoc = SocialPulseDB and SocialPulseDB.showMsgLocation == true
+    local infoParts = {}
+    if showLevel and m.level and m.level > 0 then
+        infoParts[#infoParts + 1] = tostring(m.level)
+    end
+    if showClass and m.classFile and m.classFile ~= "" then
+        local cn = self:GetClassDisplayName(m.classFile)
+        if cn then infoParts[#infoParts + 1] = cn end
+    end
+    local out = ""
+    if #infoParts > 0 then
+        out = out .. " (" .. table.concat(infoParts, " ") .. ")"
+    end
+    if showLoc and m.zone and m.zone ~= "" then
+        out = out .. " [" .. m.zone .. "]"
+    end
+    return out
 end
 
 -- Gather player metadata from Friends / Guild / Group if available
@@ -436,7 +482,57 @@ function CP:ResolveSenderZone(dir, sender, isBNet, bnetID)
     return nil
 end
 
-function CP:AppendMessage(conv, dir, text, senderName, zone)
+function CP:ResolveSenderSnapshot(dir, sender, isBNet, bnetID, guid, conv)
+    if dir == "out" then
+        local z = (GetRealZoneText and GetRealZoneText()) or (GetZoneText and GetZoneText())
+        if z and (IsSecret(z) or z == "") then z = nil end
+        local cf = nil
+        if UnitClass then
+            local _, eng = UnitClass("player")
+            cf = eng
+        end
+        local lv = UnitLevel and UnitLevel("player")
+        if lv and lv <= 0 then lv = nil end
+        return z, cf, lv
+    end
+
+    if isBNet then
+        local z, cf, lv = nil, nil, nil
+        if self.GetBNetMetaByID then
+            z, cf, lv = self:GetBNetMetaByID(bnetID, sender)
+        elseif self.GetBNetZoneByID then
+            z = self:GetBNetZoneByID(bnetID, sender)
+        end
+        if conv then
+            cf = cf or conv.classFile
+            lv = lv or (conv.level and conv.level > 0 and conv.level or nil)
+            z = z or conv.zone
+        end
+        return z, cf, lv
+    end
+
+    local z = self:ResolveSenderZone(dir, sender, false, nil)
+    local cf, lv = nil, nil
+    if guid and not IsSecret(guid) and GetPlayerInfoByGUID then
+        local ok, _, engClass = pcall(GetPlayerInfoByGUID, guid)
+        if ok and engClass and engClass ~= "" then cf = engClass end
+    end
+    if sender and sender ~= "" then
+        local meta = self:LookupPlayerMeta(sender)
+        if meta then
+            z = z or (meta.zone and meta.zone ~= "" and meta.zone or nil)
+            cf = cf or meta.classFile
+            if meta.level and meta.level > 0 then lv = meta.level end
+        end
+    end
+    if conv then
+        cf = cf or conv.classFile
+        lv = lv or (conv.level and conv.level > 0 and conv.level or nil)
+    end
+    return z, cf, lv
+end
+
+function CP:AppendMessage(conv, dir, text, senderName, zone, classFile, level)
     if not conv or not text or text == "" then return end
     local now = time()
     table.insert(conv.messages, {
@@ -445,6 +541,8 @@ function CP:AppendMessage(conv, dir, text, senderName, zone)
         time = now,
         sender = senderName or (dir == "out" and self:L("YOU") or conv.shortName),
         zone = (zone and zone ~= "") and zone or nil,
+        classFile = (classFile and classFile ~= "") and classFile or nil,
+        level = (level and level > 0) and level or nil,
     })
     conv.lastTime = now
 end
@@ -819,14 +917,12 @@ end
 function CP:FormatSessionExport(chanId, sid)
     local s = self:GetSessionById(chanId, sid)
     if not s or not s.messages or #s.messages == 0 then return "" end
-    local showLoc = SocialPulseDB and SocialPulseDB.showMsgLocation == true
     local lines = {}
     for i = 1, #s.messages do
         local m = s.messages[i]
         local ts = m.time and date("%Y-%m-%d %H:%M", m.time) or ""
         local who = (m.dir == "out") and self:L("YOU") or (m.sender or "?")
-        local loc = (showLoc and m.zone and m.zone ~= "") and (" [" .. m.zone .. "]") or ""
-        table.insert(lines, string.format("[%s] %s%s: %s", ts, who, loc, self:StripWoWFormatting(m.text)))
+        table.insert(lines, string.format("[%s] %s%s: %s", ts, who, self:FormatExportMeta(m), self:StripWoWFormatting(m.text)))
     end
     return table.concat(lines, "\n")
 end
@@ -842,14 +938,12 @@ end
 function CP:FormatChannelExport(chanId)
     local ch = chanId and self.channels[chanId]
     if not ch or not ch.messages or #ch.messages == 0 then return "" end
-    local showLoc = SocialPulseDB and SocialPulseDB.showMsgLocation == true
     local lines = {}
     for i = 1, #ch.messages do
         local m = ch.messages[i]
         local ts = m.time and date("%Y-%m-%d %H:%M", m.time) or ""
         local who = (m.dir == "out") and self:L("YOU") or (m.sender or "?")
-        local loc = (showLoc and m.zone and m.zone ~= "") and (" [" .. m.zone .. "]") or ""
-        table.insert(lines, string.format("[%s] %s%s: %s", ts, who, loc, self:StripWoWFormatting(m.text)))
+        table.insert(lines, string.format("[%s] %s%s: %s", ts, who, self:FormatExportMeta(m), self:StripWoWFormatting(m.text)))
     end
     return table.concat(lines, "\n")
 end
@@ -870,25 +964,8 @@ function CP:HandleChannelMessage(chanId, sender, msg, guid, tag)
         isSelf = true
     end
 
-    local classFile = nil
-    if isSelf then
-        if UnitClass then
-            local _, cf = UnitClass("player")
-            classFile = cf
-        end
-    else
-        if guid and not IsSecret(guid) and GetPlayerInfoByGUID then
-            local ok, _, engClass = pcall(GetPlayerInfoByGUID, guid)
-            if ok and engClass then classFile = engClass end
-        end
-        if not classFile then
-            local meta = self:LookupPlayerMeta(sender)
-            classFile = meta and meta.classFile
-        end
-    end
-
     local dir = isSelf and "out" or "in"
-    local senderZone = self:ResolveSenderZone(dir, sender, false, nil)
+    local senderZone, classFile, senderLevel = self:ResolveSenderSnapshot(dir, sender, false, nil, guid, nil)
     local msgObj = {
         dir = dir,
         text = msg,
@@ -896,6 +973,7 @@ function CP:HandleChannelMessage(chanId, sender, msg, guid, tag)
         sender = isSelf and self:L("YOU") or shortSender,
         fullSender = isSelf and nil or sender,
         classFile = classFile,
+        level = senderLevel,
         tag = tag,
         zone = senderZone,
     }
@@ -1694,7 +1772,8 @@ function CP:SendMessageTo(key, text)
 
     -- Simulated test contact handling
     if conv.isTest then
-        self:AppendMessage(conv, "out", text, self:L("YOU"))
+        local myZ, myCF, myLv = self:ResolveSenderSnapshot("out")
+        self:AppendMessage(conv, "out", text, self:L("YOU"), myZ, myCF, myLv)
         self:MarkRead(key)
         if self.RefreshUI then self:RefreshUI() end
         if self.RefreshPopouts then self:RefreshPopouts(key) end
@@ -2038,14 +2117,12 @@ end
 function CP:FormatConversationExport(key)
     local conv = key and SocialPulseDB.conversations[key]
     if not conv or not conv.messages or #conv.messages == 0 then return "" end
-    local showLoc = SocialPulseDB and SocialPulseDB.showMsgLocation == true
     local lines = {}
     for i = 1, #conv.messages do
         local m = conv.messages[i]
         local ts = m.time and date("%Y-%m-%d %H:%M", m.time) or ""
         local who = (m.dir == "out") and self:L("YOU") or (m.sender or conv.shortName or conv.name)
-        local loc = (showLoc and m.zone and m.zone ~= "") and (" [" .. m.zone .. "]") or ""
-        table.insert(lines, string.format("[%s] %s%s: %s", ts, who, loc, self:StripWoWFormatting(m.text)))
+        table.insert(lines, string.format("[%s] %s%s: %s", ts, who, self:FormatExportMeta(m), self:StripWoWFormatting(m.text)))
     end
     return table.concat(lines, "\n")
 end
@@ -2156,8 +2233,17 @@ function CP:HandleIncoming(dir, sender, msg, isBNet, bnetID, guid, isTest)
         conv.isRequest = false
     end
 
-    local msgZone = isTest and (dir == "in" and "Stormwind City" or self:ResolveSenderZone("out")) or self:ResolveSenderZone(dir, sender, isBNet, bnetID)
-    self:AppendMessage(conv, dir, msg, dir == "out" and self:L("YOU") or conv.shortName, msgZone)
+    local msgZone, msgClass, msgLevel
+    if isTest then
+        if dir == "in" then
+            msgZone, msgClass, msgLevel = "Stormwind City", "MAGE", 60
+        else
+            msgZone, msgClass, msgLevel = self:ResolveSenderSnapshot("out")
+        end
+    else
+        msgZone, msgClass, msgLevel = self:ResolveSenderSnapshot(dir, sender, isBNet, bnetID, guid, conv)
+    end
+    self:AppendMessage(conv, dir, msg, dir == "out" and self:L("YOU") or conv.shortName, msgZone, msgClass, msgLevel)
 
     if dir == "in" then
         self.lastIncomingKey = conv.key
@@ -2507,14 +2593,22 @@ function CP:LoadDemoHistory()
     self:ClearDemoHistory(true)
     local now = time()
     local me = (UnitName and UnitName("player")) or "You"
-    local function mkMsg(offsetSec, dir, sender, classFile, zone, text, tag)
+    local myClass = nil
+    if UnitClass then
+        local _, eng = UnitClass("player")
+        myClass = eng
+    end
+    local myLevel = (UnitLevel and UnitLevel("player")) or 60
+    if myLevel <= 0 then myLevel = 60 end
+    local function mkMsg(offsetSec, dir, sender, classFile, level, zone, text, tag)
         return {
             dir = dir,
             text = text,
             time = now - offsetSec,
             sender = (dir == "out") and me or sender,
             fullSender = (dir == "out") and me or sender,
-            classFile = classFile,
+            classFile = (dir == "out") and (classFile or myClass) or classFile,
+            level = (dir == "out") and (level or myLevel) or level,
             tag = tag,
             zone = zone,
             isDemo = true,
@@ -2529,12 +2623,12 @@ function CP:LoadDemoHistory()
             zone = "The Deadmines", inInstance = true, active = false, pinned = false, unread = 0,
             members = { "Borin", "Kaelen", "Lyra", "Mira" },
             messages = {
-                mkMsg(7800, "in",  "Kaelen", "WARRIOR", "Westfall",      "Everyone ready? Heading down into the mines now.", "L"),
-                mkMsg(7720, "in",  "Mira",   "PRIEST",  "Moonbrook",     "Right behind you, grabbing water real quick."),
-                mkMsg(7640, "out", me,       nil,       "Westfall",      "Omw, just passing Sentinel Hill."),
-                mkMsg(7380, "in",  "Borin",  "MAGE",    "The Deadmines", "Sheep on moon, sap on star for this patrol."),
-                mkMsg(7120, "in",  "Lyra",   "ROGUE",   "The Deadmines", "VanCleef down! Grats on the chest drop."),
-                mkMsg(6900, "out", me,       nil,       "The Deadmines", "Smooth run, thanks all!"),
+                mkMsg(7800, "in",  "Kaelen", "WARRIOR", 19, "Westfall",      "Everyone ready? Heading down into the mines now.", "L"),
+                mkMsg(7720, "in",  "Mira",   "PRIEST",  18, "Moonbrook",     "Right behind you, grabbing water real quick."),
+                mkMsg(7640, "out", me,       nil,       nil,"Westfall",      "Omw, just passing Sentinel Hill."),
+                mkMsg(7380, "in",  "Borin",  "MAGE",    20, "The Deadmines", "Sheep on moon, sap on star for this patrol."),
+                mkMsg(7120, "in",  "Lyra",   "ROGUE",   19, "The Deadmines", "VanCleef down! Grats on the chest drop."),
+                mkMsg(6900, "out", me,       nil,       nil,"The Deadmines", "Smooth run, thanks all!"),
             },
         },
         {
@@ -2543,11 +2637,11 @@ function CP:LoadDemoHistory()
             zone = "Scarlet Monastery", inInstance = true, active = false, pinned = true, unread = 0,
             members = { "Rorek", "Sylvie", "Thane" },
             messages = {
-                mkMsg(91200, "in",  "Thane",  "PALADIN", "Tirisfal Glades",   "Doing Armory + Cathedral back-to-back.", "L"),
-                mkMsg(90800, "in",  "Sylvie", "HUNTER",  "Scarlet Monastery", "Watch the patrolling hounds near the courtyard."),
-                mkMsg(90200, "out", me,       nil,       "Scarlet Monastery", "Got interrupts covered on Whitemane."),
-                mkMsg(89700, "in",  "Rorek",  "WARLOCK", "Scarlet Monastery", "Healthstones down, pull when ready."),
-                mkMsg(89400, "in",  "Thane",  "PALADIN", "Scarlet Monastery", "Clean kill! Pinning this one for the loot list."),
+                mkMsg(91200, "in",  "Thane",  "PALADIN", 38, "Tirisfal Glades",   "Doing Armory + Cathedral back-to-back.", "L"),
+                mkMsg(90800, "in",  "Sylvie", "HUNTER",  37, "Scarlet Monastery", "Watch the patrolling hounds near the courtyard."),
+                mkMsg(90200, "out", me,       nil,       nil,"Scarlet Monastery", "Got interrupts covered on Whitemane."),
+                mkMsg(89700, "in",  "Rorek",  "WARLOCK", 39, "Scarlet Monastery", "Healthstones down, pull when ready."),
+                mkMsg(89400, "in",  "Thane",  "PALADIN", 38, "Scarlet Monastery", "Clean kill! Pinning this one for the loot list."),
             },
         },
         {
@@ -2556,9 +2650,9 @@ function CP:LoadDemoHistory()
             zone = "Elwynn Forest", inInstance = false, active = false, pinned = false, unread = 0,
             members = { "Dax", "Fenn" },
             messages = {
-                mkMsg(259800, "in",  "Dax",  "DRUID",   "Elwynn Forest", "Hogger just spawned by the gnoll camp!"),
-                mkMsg(259500, "out", me,     nil,       "Goldshire",     "Running west from Goldshire now, hold a sec."),
-                mkMsg(259200, "in",  "Fenn", "SHAMAN",  "Elwynn Forest", "Nice, quest done!"),
+                mkMsg(259800, "in",  "Dax",  "DRUID",  11, "Elwynn Forest", "Hogger just spawned by the gnoll camp!"),
+                mkMsg(259500, "out", me,     nil,      nil,"Goldshire",     "Running west from Goldshire now, hold a sec."),
+                mkMsg(259200, "in",  "Fenn", "SHAMAN", 10, "Elwynn Forest", "Nice, quest done!"),
             },
         },
     }
@@ -2574,11 +2668,11 @@ function CP:LoadDemoHistory()
             zone = "Molten Core", inInstance = true, active = false, pinned = false, unread = 0,
             members = { "Aelira", "Gromm", "Korin", "Nessa", "Talia", "Varg" },
             messages = {
-                mkMsg(66000, "in",  "Varg",   "WARRIOR", "Blackrock Mountain", "Summons at the window, buffs in 2 mins.", "L"),
-                mkMsg(65600, "in",  "Aelira", "PRIEST",  "Molten Core",        "Fortitude & Spirit up on groups 1-4."),
-                mkMsg(65100, "in",  "Varg",   "WARRIOR", "Molten Core",        "Living Bomb on melee — run out to star!", "RW"),
-                mkMsg(64700, "in",  "Gromm",  "MAGE",    "Molten Core",        "Decursing raid now."),
-                mkMsg(64200, "out", me,       nil,       "Molten Core",        "GG Baron Geddon down!"),
+                mkMsg(66000, "in",  "Varg",   "WARRIOR", 60, "Blackrock Mountain", "Summons at the window, buffs in 2 mins.", "L"),
+                mkMsg(65600, "in",  "Aelira", "PRIEST",  60, "Molten Core",        "Fortitude & Spirit up on groups 1-4."),
+                mkMsg(65100, "in",  "Varg",   "WARRIOR", 60, "Molten Core",        "Living Bomb on melee — run out to star!", "RW"),
+                mkMsg(64700, "in",  "Gromm",  "MAGE",    60, "Molten Core",        "Decursing raid now."),
+                mkMsg(64200, "out", me,       nil,       nil,"Molten Core",        "GG Baron Geddon down!"),
             },
         },
         {
@@ -2587,9 +2681,9 @@ function CP:LoadDemoHistory()
             zone = "Onyxia's Lair", inInstance = true, active = false, pinned = false, unread = 0,
             members = { "Aelira", "Talia", "Varg" },
             messages = {
-                mkMsg(346800, "in",  "Varg",  "WARRIOR", "Dustwallow Marsh", "Check your Onyxia Scale Cloak before pulling.", "L"),
-                mkMsg(346200, "in",  "Talia", "HUNTER",  "Onyxia's Lair",    "Deep Breath incoming — move to the walls!", "RW"),
-                mkMsg(345600, "out", me,      nil,       "Onyxia's Lair",    "Easy one-shot!"),
+                mkMsg(346800, "in",  "Varg",  "WARRIOR", 60, "Dustwallow Marsh", "Check your Onyxia Scale Cloak before pulling.", "L"),
+                mkMsg(346200, "in",  "Talia", "HUNTER",  60, "Onyxia's Lair",    "Deep Breath incoming — move to the walls!", "RW"),
+                mkMsg(345600, "out", me,      nil,       nil,"Onyxia's Lair",    "Easy one-shot!"),
             },
         },
     }
@@ -2600,10 +2694,10 @@ function CP:LoadDemoHistory()
     local gch = self.channels and self.channels.guild
     if gch and gch.messages then
         local demoGuild = {
-            mkMsg(5400, "in",  "Aelira", "PRIEST",  "Stormwind City",    "Anyone up for a quick Deadmines run in 10?"),
-            mkMsg(4900, "in",  "Varg",   "WARRIOR", "Ironforge",         "Officer reminder: Molten Core signups close tonight.", "O"),
-            mkMsg(4200, "in",  "Borin",  "MAGE",    "Stranglethorn Vale", "Portals to Ironforge / Stormwind if anyone needs one."),
-            mkMsg(3600, "out", me,       nil,       "Stormwind City",    "Count me in for raid tonight!"),
+            mkMsg(5400, "in",  "Aelira", "PRIEST",  60, "Stormwind City",     "Anyone up for a quick Deadmines run in 10?"),
+            mkMsg(4900, "in",  "Varg",   "WARRIOR", 60, "Ironforge",          "Officer reminder: Molten Core signups close tonight.", "O"),
+            mkMsg(4200, "in",  "Borin",  "MAGE",    44, "Stranglethorn Vale", "Portals to Ironforge / Stormwind if anyone needs one."),
+            mkMsg(3600, "out", me,       nil,       nil,"Stormwind City",     "Count me in for raid tonight!"),
         }
         for _, m in ipairs(demoGuild) do
             table.insert(gch.messages, m)

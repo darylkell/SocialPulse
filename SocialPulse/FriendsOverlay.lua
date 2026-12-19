@@ -964,17 +964,25 @@ function CP:PlayVIPAlertSound(inCombat)
     return true
 end
 
-function CP:GetBNetZoneByID(bnetID, senderName)
+function CP:GetBNetMetaByID(bnetID, senderName)
     local match = FindBNetEntryForConv({ isBNet = true, bnetID = bnetID, name = senderName })
-    if not match then return nil end
+    if not match then return nil, nil, nil end
+    local z = nil
     if match.inGame and match.zone and match.zone ~= "" then
-        return match.zone
+        z = match.zone
     elseif match.isOtherGame and match.gameName then
-        return match.presence or match.gameName
+        z = match.presence or match.gameName
     elseif match.online and match.presence then
-        return match.presence
+        z = match.presence
     end
-    return nil
+    local cf = match.inGame and match.classFile or nil
+    local lv = (match.inGame and match.level and match.level > 0) and match.level or nil
+    return z, cf, lv
+end
+
+function CP:GetBNetZoneByID(bnetID, senderName)
+    local z = self:GetBNetMetaByID(bnetID, senderName)
+    return z
 end
 
 function CP:GetOnlineBreakdown()
