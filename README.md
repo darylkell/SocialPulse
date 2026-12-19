@@ -33,7 +33,7 @@ A modern popup chat, whisper messenger, persistent group/guild history tracker, 
 - **Per-session Party & Raid sidebar:** Groups chat into individual sessions rather than one flat stream (up to 40 unpinned sessions per channel, 300 messages/session, silent discard for 0-message groups, Pin protection, and Auto-Prune support).
 - **Custom Session Rename:** Give any Party or Raid session a custom title (leave blank to revert to the auto zone name); custom names are searchable in the sidebar while keeping the original zone in the header metadata.
 - **Session Notes:** Attach searchable personal notes to Party and Raid sessions, displayed in the session header.
-- **Toggleable Join / Leave Events:** Automatically records member `+ joined` / `- left` notices in Party/Raid sessions (excluded from empty-session discard) with a one-click **`Join/Leave`** toggle in the session header and in Settings.
+- **Toggleable Join / Leave Events:** Automatically records member `+ joined` / `- left` notices in Party/Raid sessions (excluded from empty-session discard) with a **`J/L`** checkbox in the main title bar (and in Settings).
 - **Identical-Roster Session Merging (optional):** Settings option (*Keep identical party/raid roster in one session*) to either split every run into its own session or automatically merge sessions whose complete participant roster matches an earlier saved session (with a `— Session resumed —` divider).
 - **Expanded Guild & Officer History:** Captures `CHAT_MSG_OFFICER` (`[O]` badge), saves up to 500 messages across reloads, respects Auto-Prune, and shows saved message counts.
 - **Built-in Demo Data:** `/sp demo` and `/sp cleardemo` populate and cleanly remove sample Party, Raid, and Guild history without touching real logs.

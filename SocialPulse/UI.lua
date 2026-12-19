@@ -1282,6 +1282,7 @@ function CP:RefreshUI()
         chk:SetBackdropBorderColor(t.btnBorder[1], t.btnBorder[2], t.btnBorder[3], 0.85)
     end
     local clsOn = (SocialPulseDB == nil) or (SocialPulseDB.showMsgClass ~= false)
+    SyncTitleCheck(ui.chkShowJoinLeave, (SocialPulseDB == nil) or (SocialPulseDB.showJoinLeave ~= false))
     SyncTitleCheck(ui.chkShowLoc, (SocialPulseDB == nil) or (SocialPulseDB.showMsgLocation ~= false))
     SyncTitleCheck(ui.chkShowLevel, (SocialPulseDB == nil) or (SocialPulseDB.showMsgLevel ~= false))
     SyncTitleCheck(ui.chkShowClass, clsOn)
@@ -1405,21 +1406,10 @@ function CP:RefreshUI()
             ui.btnPin:SetWidth(48)
             ui.btnPin:SetPoint("LEFT", ui.btnNote, "RIGHT", 5, 0)
             ui.btnPin:SetText(activeSess.pinned and self:L("UNPIN") or self:L("PIN"))
-
-            if ui.btnJoinLeave then
-                local jlOn = (SocialPulseDB == nil) or (SocialPulseDB.showJoinLeave ~= false)
-                ui.btnJoinLeave:Show()
-                ui.btnJoinLeave:ClearAllPoints()
-                ui.btnJoinLeave:SetPoint("LEFT", ui.btnPin, "RIGHT", 5, 0)
-                ui.btnJoinLeave._cpActive = jlOn
-                ui.btnJoinLeave:SetAlpha(jlOn and 1.0 or 0.55)
-                self:StyleButton(ui.btnJoinLeave, false)
-            end
         else
             if ui.btnRename then ui.btnRename:Hide() end
             ui.btnNote:Hide()
             ui.btnPin:Hide()
-            if ui.btnJoinLeave then ui.btnJoinLeave:Hide() end
         end
 
         ui.headerName:ClearAllPoints()
@@ -1540,7 +1530,6 @@ function CP:RefreshUI()
         ui.btnMute:Hide()
         ui.btnNote:Hide()
         if ui.btnRename then ui.btnRename:Hide() end
-        if ui.btnJoinLeave then ui.btnJoinLeave:Hide() end
         if ui.btnPopout then ui.btnPopout:Hide() end
         if ui.headerClickBtn then ui.headerClickBtn:Hide() end
         ui.btnCopyLog:Show()
@@ -1633,7 +1622,6 @@ function CP:RefreshUI()
     ui.btnWho:Show()
     if ui.btnTrade then ui.btnTrade:Show() end
     if ui.btnRename then ui.btnRename:Hide() end
-    if ui.btnJoinLeave then ui.btnJoinLeave:Hide() end
     ui.btnPin:Show()
     ui.btnPin:ClearAllPoints()
     ui.btnPin:SetWidth(52)
@@ -2095,9 +2083,9 @@ function CP:InitUI()
     f:SetMovable(true)
     f:SetResizable(true)
     if f.SetResizeBounds then
-        f:SetResizeBounds(590, 340, 1100, 760)
+        f:SetResizeBounds(626, 340, 1100, 760)
     else
-        if f.SetMinResize then f:SetMinResize(590, 340) end
+        if f.SetMinResize then f:SetMinResize(626, 340) end
         if f.SetMaxResize then f:SetMaxResize(1100, 760) end
     end
     f:RegisterForDrag("LeftButton")
@@ -2200,7 +2188,7 @@ function CP:InitUI()
         GameTooltip:Hide()
     end)
 
-    -- Message metadata toggles right on the main chat title bar: Cls [Icon/Text]  Lvl  Loc
+    -- Message metadata toggles right on the main chat title bar: Cls [Icon/Text]  Lvl  Loc  J/L
     local function CreateTitleCheck(label, anchorTo, offsetX, hitRight, onClick, tipTitle, tipDesc)
         local cb = CreateFrame("CheckButton", nil, f, "BackdropTemplate")
         cb:SetSize(14, 14)
@@ -2230,7 +2218,14 @@ function CP:InitUI()
         return cb
     end
 
-    ui.chkShowLoc = CreateTitleCheck("Loc", ui.btnFontDec, -28, 24, function()
+    ui.chkShowJoinLeave = CreateTitleCheck("J/L", ui.btnFontDec, -26, 22, function()
+        if not SocialPulseDB then return end
+        SocialPulseDB.showJoinLeave = not (SocialPulseDB.showJoinLeave ~= false)
+        CP:RefreshUI()
+        if CP.RefreshSettingsUI then CP:RefreshSettingsUI() end
+    end, "Show Join / Leave Events", "Display member joined and left notices inside Party and Raid session history.")
+
+    ui.chkShowLoc = CreateTitleCheck("Loc", ui.chkShowJoinLeave, -26, 22, function()
         if not SocialPulseDB then return end
         SocialPulseDB.showMsgLocation = not (SocialPulseDB.showMsgLocation ~= false)
         CP:RefreshUI()
@@ -2620,16 +2615,6 @@ function CP:InitUI()
     ui.btnRename:SetPoint("BOTTOMLEFT", ui.headerBar, "BOTTOMLEFT", 8, 7)
     AttachBtnTip(ui.btnRename, "Rename Session", "Set a custom title for this party/raid session (leave empty to revert to the zone name).")
     ui.btnRename:Hide()
-
-    ui.btnJoinLeave = self:CreateModernBtn(ui.headerBar, 68, 19, "Join/Leave", function()
-        if not SocialPulseDB then return end
-        SocialPulseDB.showJoinLeave = not (SocialPulseDB.showJoinLeave ~= false)
-        CP:RefreshUI()
-        if CP.RefreshSettingsUI then CP:RefreshSettingsUI() end
-    end)
-    ui.btnJoinLeave:SetPoint("LEFT", ui.btnPin, "RIGHT", 5, 0)
-    AttachBtnTip(ui.btnJoinLeave, "Join / Leave Events", "Show or hide member joined/left notices inside Party and Raid session history.")
-    ui.btnJoinLeave:Hide()
 
     -- Row 1 Top-Right utility buttons (Pop-out | Copy | Clear)
     ui.btnClear = self:CreateModernBtn(ui.headerBar, 56, 19, self:L("CLEAR_CHAT"), function()
