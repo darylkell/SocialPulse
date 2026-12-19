@@ -1,35 +1,77 @@
 # SocialPulse
 
-A modern popup chat, whisper messenger, and always-on **Friends Watchlist Overlay** for **World of Warcraft: Forever** (plus Classic Era & Retail compatibility), built on the MIT-licensed **ChatPulse** v1.1.0 by `hknylmz`.
+A modern popup chat, whisper messenger, persistent group/guild history tracker, and always-on **Friends Watchlist Overlay** for **World of Warcraft: Forever** (`Interface: 16001`, with Classic Era & Retail compatibility).
 
-## Key Features
+> **Fork Origin:** Forked from **ChatPulse v1.1.0** by `hknylmz` (MIT License) and renamed to **SocialPulse** (`SocialPulseDB`, `/sp`, `/socialpulse`).
 
-### Friends Watchlist Overlay
-- **Always-on tabular overlay** styled with SocialPulse's active glassmorphic theme (`Skin.lua`), horizontally resizable (`160px`–`560px`), lockable, with optional **Transparent (hover-only chrome)** and **Fade in Combat** modes.
-- **Flexible filtering** via the **`...`** context menu:
-  - `Watchlist Only` — monitor only pinned friends/characters.
-  - `Always Show Watchlist` — show all online friends *plus* watchlisted friends even when offline.
-  - `Show Offline` / `In-Game Friends` — customize visibility live without closing the menu.
-  - **Searchable Watchlist Picker** (`Manage Watchlist...`) with manual character tracking for non-Battle.net friends.
-- **Customizable row display:** Toggle `Class Icons`, `Character Name`, `Level`, `Location / Zone`, `Status Duration`, and `Prefer BattleTag`, with auto-fitted columns and zero dead space.
-- **Multi-game Blizzard support:** Prioritizes active games (`WoW: Forever > Other WoW > Diablo IV / Overwatch 2 / Hearthstone / etc. > Battle.net App > Mobile`), displays Blizzard's native game icons, and tags other WoW flavors (`Retail`, `Classic`, etc.).
-- **Unread & VIP alerts:**
-  - Unread rows float to the top with a pulsing red glow, unread badge, and one-click **`OK`** button (or **Right-click**) to acknowledge without opening a reply.
-  - **VIP Watchlist Alert Sound** (configurable: Ready Check, Raid Warning, Level Up, Map Ping, Whisper) with optional **in-combat alert** and taskbar flash.
-- **Hover details & character roster:**
-  - Hovering shows offline/AFK/DND duration, **Last played** game/character, **Last WoW character**, and recent unread message previews.
-  - **Battle.net Character Tracker (`Chars`):** Auto-records every WoW character a Battle.net friend is seen playing (class, level, realm, last known location, last seen) — accessible from both chat windows (`Chars` button) and the overlay row right-click menu (`View Characters`).
+---
 
-### Enhanced Messaging & Notifications
-- **Popup Chat & Pop-out Mini-Windows:** Live-synced friend online/offline status, offline duration (`Offline (3h)`), active Battle.net character, and clean offline avatars.
-- **One-click Notification Dismissal:** Closing (`X`) or right-clicking the auto-popup toast marks the message read; the floating bubble also includes a quick `X` (or middle-click) clear button.
+## Added Functionality Since ChatPulse v1.1.0
+
+### Always-On Friends Watchlist Overlay
+- **Themed, resizable tabular overlay:** Styled with SocialPulse's active glassmorphic theme (`Skin.lua`), horizontally resizable (`160px`–`560px`) with auto-fitted columns, right-aligned zone column, subtle zebra striping, and a **`Chat`** button to open the main messenger window.
+- **Modern `...` context menu (with hover tooltips):** Live toggles without closing the menu, including **Lock Position & Size**, **Transparent (hover-only chrome)**, and **Fade in Combat** (compatible with *Hide window during combat*).
+- **Flexible friend & watchlist filtering:**
+  - `Watchlist Only` — show only pinned Battle.net friends and manually added characters.
+  - `Always Show Watchlist` — show all online friends *plus* watchlisted friends even while offline.
+  - `Show Offline` & `In-Game Friends` toggles.
+  - **Searchable Watchlist Picker (`Manage Watchlist...`):** Pin Battle.net friends or manually add/remove non-Battle.net characters.
+- **Customizable row display:** Independently toggle `Class Icons`, `Character Name`, `Level`, `Location / Zone`, `Status Duration`, and `Prefer BattleTag`.
+- **Multi-game Blizzard support:** Prioritizes active presence (`WoW: Forever > Other WoW > Other Blizzard Games > Battle.net App > Mobile`), displays Blizzard's native game icons, and tags other WoW flavors (`Retail`, `Classic`, etc.).
+- **Duration & hover details:** Tracks offline duration (`lastOnlineTime` / guild roster / local `lastSeen`), AFK/DND/Online duration, **Last played** game/character (ignoring Battle.net App/Mobile), **Last WoW character**, and recent unread message previews in hover tooltips.
+- **Row right-click menu:** Quick actions for `Open Chat`, `View Characters`, `Invite to Group`, `Mute Alerts`, and `Add/Remove Watchlist`.
+- **Unread & VIP Watchlist alerts:**
+  - Unread rows float to the top with a pulsing red glow, unread badge, and one-click **`OK`** button (or Right-click) to acknowledge without starting a reply.
+  - Configurable **VIP Sound** (`Ready Check`, `Raid Warning`, `Level Up`, `Map Ping`, `Whisper`) with optional **VIP Alert in Combat** and taskbar flash.
+
+### Battle.net Character Roster Tracker (`Chars`)
+- Auto-records every WoW character a Battle.net friend is seen playing (name, class, level, realm, last known zone, last seen).
+- Accessible via the **`Chars`** button in Battle.net chat headers or **`View Characters`** from the overlay row right-click menu.
+- Supports manual **`+ Link Alt`** entries and native OK/Cancel confirmation dialogs before removing tracked characters.
+
+### Per-Session Party & Raid History + Persistent Guild/Officer Chat
+- **Per-session Party & Raid sidebar:** Groups chat into individual sessions rather than one flat stream (up to 40 unpinned sessions per channel, 300 messages/session, silent discard for 0-message groups, Pin protection, and Auto-Prune support).
+- **Custom Session Rename:** Give any Party or Raid session a custom title (leave blank to revert to the auto zone name); custom names are searchable in the sidebar while keeping the original zone in the header metadata.
+- **Session Notes:** Attach searchable personal notes to Party and Raid sessions, displayed in the session header.
+- **Toggleable Join / Leave Events:** Automatically records member `+ joined` / `- left` notices in Party/Raid sessions (excluded from empty-session discard) with a one-click **`Join/Leave`** toggle in the session header and in Settings.
+- **Identical-Roster Session Merging (optional):** Settings option (*Keep identical party/raid roster in one session*) to either split every run into its own session or automatically merge sessions whose complete participant roster matches an earlier saved session (with a `— Session resumed —` divider).
+- **Expanded Guild & Officer History:** Captures `CHAT_MSG_OFFICER` (`[O]` badge), saves up to 500 messages across reloads, respects Auto-Prune, and shows saved message counts.
+- **Built-in Demo Data:** `/sp demo` and `/sp cleardemo` populate and cleanly remove sample Party, Raid, and Guild history without touching real logs.
+
+### Per-Message Sender Metadata (`Cls`, `Lvl`, `Loc`)
+- Snapshots each sender's **Class**, **Level**, and **Location / Zone** at the exact time a message is sent or received across Whispers, Battle.net, Guild/Officer, Party, Raid, Pop-outs, and Copy Log exports.
+- Live title-bar toggles right on the main chat window:
+  - **`Cls`** checkbox + **`Icon` / `Text`** style toggle (inline WoW class icon vs colored class name; Right-Click `Cls` also switches style).
+  - **`Lvl`** checkbox — show/hide sender level.
+  - **`Loc`** checkbox — show/hide sender zone.
+
+### Alert Filters & Muted Alerts Manager
+- **Alert source filters** in the overlay `...` menu: master `Enable Alerts` toggle plus per-source toggles for `Battle.net Friends`, `Watchlist & Added`, and `Everyone Else`.
+- **Per-person mute sync:** Muting a person from the overlay row menu or chat window stays in sync across all views (messages continue to log silently without sounds, toasts, or unread badges).
+- **Muted Alerts Manager (`/sp muted` / `Manage Muted...`):** Dedicated panel to view all muted Battle.net friends and characters, unmute with one click, or manually add people/characters to the muted list.
+
+### UI, Notifications, Minimap & Bug Fixes
+- **Quick notification dismissal:** Closing (`X`) or right-clicking an incoming toast marks the message read; the expanded floating bubble includes a quick `X` clear-all button and `Shift+Right-Click` clear-all (avoiding WoW Forever's middle-click Ping bleed-through).
+- **Live chat status sync:** Syncs live friend online/offline status, offline duration (`Offline (3h)`), active Battle.net character name, and clean offline avatars into main chat and pop-out headers.
+- **LibDBIcon / LibDataBroker minimap integration:** Registers cleanly with `LibDataBroker-1.1` + `LibDBIcon-1.0` at login when available (zero-dependency fallback otherwise), with an online friends breakdown in the minimap tooltip (`WoW`, `WoW (Other)`, active Blizzard games, `Battle.net`, plus `Unread`).
+- **Comprehensive hover tooltips:** Added descriptive tooltips to all chat header, pop-out, and overlay context menu controls.
+- **`R` reply input fix:** Deferred `SetFocus()` by 1 frame on the `R` reply hook so the triggering `'r'` keystroke is never typed into the chat input box.
+- **Working `/who` & combat-safe Who card:** Replaced the broken combat-protected secure `/who` button with direct `C_FriendList.SendWho` calls on click so `/who` queries work reliably and the Who card can be closed in combat.
+
+---
 
 ## Slash Commands
-- `/sp` or `/socialpulse` — Toggle main chat window
+- `/sp` or `/socialpulse` — Toggle main messenger window
+- `/sp config` — Open settings
 - `/sp friends` (or `/sp f`) — Toggle Friends Overlay
-- `/sp watch` — Open Watchlist Picker
-- `/sp config` — Open SocialPulse Settings
-- `/sp test` — Simulate a test whisper
+- `/sp watch` — Open Watchlist picker
+- `/sp muted` — Manage muted alerts
+- `/sp test` — Send a simulated whisper
+- `/sp demo` — Load demo Party, Raid & Guild history
+- `/sp cleardemo` — Remove demo history
+- `/sp theme [name]` — Switch theme
+- `/sp lang [code]` — Switch language
+- `/sp help` — Print all slash commands in chat
 
 ## Installation (WoW: Forever)
 1. Copy the `SocialPulse` folder into:
@@ -44,4 +86,4 @@ A modern popup chat, whisper messenger, and always-on **Friends Watchlist Overla
 
 ## License & Attribution
 Distributed under the **MIT License** — see [LICENSE](LICENSE).
-Based on **ChatPulse** v1.1.0 by `hknylmz` (MIT License).
+Forked from **ChatPulse v1.1.0** by `hknylmz` (MIT License).
