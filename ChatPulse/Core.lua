@@ -1,0 +1,1957 @@
+local addonName, CP = ...
+
+CP.Version = "1.1.0"
+CP.activeKey = nil
+CP.lastIncomingKey = nil
+CP.activeTab = "all" -- all | unread | pinned | friends | requests
+CP.activeChannel = "whisper" -- whisper | guild | party | raid
+CP.searchQuery = ""
+CP.channelSearchQuery = ""
+CP.inCombat = false
+CP.combatQueuedCount = 0
+CP.combatQueuedSenders = {}
+CP.combatAutoReplied = {}
+CP.wasOpenBeforeCombat = false
+CP.PRUNE_OPTIONS = { 0, 7, 14, 30, 60 }
+
+CP.CHANNEL_ORDER = { "whisper", "guild", "party", "raid" }
+CP.CHANNEL_META = {
+    whisper = { lkey = "CHAN_WHISPER", color = { 0.91, 0.47, 0.98 }, hex = "E879F9" },
+    guild   = { lkey = "CHAN_GUILD",   color = { 0.25, 1.00, 0.25 }, hex = "40FF40" },
+    party   = { lkey = "CHAN_PARTY",   color = { 0.67, 0.67, 1.00 }, hex = "AAAAFF" },
+    raid    = { lkey = "CHAN_RAID",    color = { 1.00, 0.50, 0.00 }, hex = "FF7F00" },
+}
+CP.channels = {
+    guild = { id = "guild", messages = {}, unread = 0, draft = "" },
+    party = { id = "party", messages = {}, unread = 0, draft = "" },
+    raid  = { id = "raid",  messages = {}, unread = 0, draft = "" },
+}
+CP.sentHistory = {}
+
+-- Safe WoW 12.0+ Secret Value guard (no-op on Classic / 1.60.1 Forever)
+local function IsSecret(val)
+    if val == nil then return false end
+    if issecretvalue and issecretvalue(val) then return true end
+    if issecrettable and issecrettable(val) then return true end
+    return false
+end
+CP.IsSecret = IsSecret
+
+-- Sound options (safe SOUNDKIT + numeric fallbacks for Classic / Forever / Retail)
+CP.SOUND_ORDER = { "tell", "ready", "map", "coin", "level", "none" }
+CP.SOUNDS = {
+    tell  = { lkey = "SOUND_TELL",  id = (SOUNDKIT and SOUNDKIT.TELL_MESSAGE) or 3081 },
+    ready = { lkey = "SOUND_READY", id = (SOUNDKIT and SOUNDKIT.READY_CHECK) or 8960 },
+    map   = { lkey = "SOUND_MAP",   id = (SOUNDKIT and SOUNDKIT.MAP_PING) or 3175 },
+    coin  = { lkey = "SOUND_COIN",  id = (SOUNDKIT and SOUNDKIT.LOOT_WINDOW_COIN_SOUND) or 120 },
+    level = { lkey = "SOUND_LEVEL", id = (SOUNDKIT and SOUNDKIT.LEVEL_UP) or 888 },
+    none  = { lkey = "SOUND_NONE",  id = nil },
+}
+
+-- 3 Signature 2027 Textured Rounded Themes for ChatPulse
+CP.THEMES = {
+    obsidian = {
+        name = "Frosted Obsidian Glass", accentHex = "38BDF8",
+        panelTex = "Interface\\AddOns\\ChatPulse\\Textures\\panel_obsidian.tga",
+        tileTex  = nil,
+        iconTex  = "Interface\\AddOns\\ChatPulse\\Textures\\icon_chatpulse_obsidian.tga",
+        bg = {0.06, 0.08, 0.12}, side = {0.09, 0.12, 0.17}, header = {0.11, 0.15, 0.22}, surface = {0.05, 0.07, 0.11},
+        border = {0.38, 0.78, 0.98}, accent = {0.22, 0.74, 0.97},
+        btnBg = {0.14, 0.19, 0.27}, btnBorder = {0.30, 0.62, 0.82}, btnHover = {0.20, 0.34, 0.48},
+        btnActive = {0.16, 0.44, 0.62},
+        bubbleIn = {0.13, 0.17, 0.24}, bubbleOut = {0.11, 0.32, 0.46},
+    },
+    carbon = {
+        name = "Neo-Tech Carbon Mesh", accentHex = "22D3EE",
+        panelTex = "Interface\\AddOns\\ChatPulse\\Textures\\panel_carbon.tga",
+        tileTex  = "Interface\\AddOns\\ChatPulse\\Textures\\tex_carbon_mesh.tga",
+        iconTex  = "Interface\\AddOns\\ChatPulse\\Textures\\icon_chatpulse_carbon.tga",
+        bg = {0.05, 0.08, 0.13}, side = {0.07, 0.11, 0.18}, header = {0.09, 0.15, 0.24}, surface = {0.04, 0.07, 0.11},
+        border = {0.13, 0.83, 0.93}, accent = {0.13, 0.83, 0.93},
+        btnBg = {0.11, 0.18, 0.28}, btnBorder = {0.15, 0.72, 0.85}, btnHover = {0.14, 0.36, 0.48},
+        btnActive = {0.10, 0.48, 0.58},
+        bubbleIn = {0.11, 0.17, 0.26}, bubbleOut = {0.08, 0.34, 0.44},
+    },
+    arcane = {
+        name = "Arcane Glassmorphism", accentHex = "EED082",
+        panelTex = "Interface\\AddOns\\ChatPulse\\Textures\\panel_arcane.tga",
+        tileTex  = nil,
+        iconTex  = "Interface\\AddOns\\ChatPulse\\Textures\\icon_chatpulse_arcane.tga",
+        bg = {0.07, 0.09, 0.16}, side = {0.10, 0.12, 0.20}, header = {0.11, 0.14, 0.23}, surface = {0.06, 0.08, 0.14},
+        border = {0.92, 0.79, 0.48}, accent = {0.93, 0.80, 0.48},
+        btnBg = {0.13, 0.16, 0.25}, btnBorder = {0.85, 0.74, 0.48}, btnHover = {0.22, 0.24, 0.34},
+        btnActive = {0.92, 0.79, 0.48},
+        bubbleIn = {0.14, 0.17, 0.26}, bubbleOut = {0.42, 0.34, 0.20},
+    },
+    noir = {
+        name = "Midnight Noir", accentHex = "E2E8F0",
+        panelTex = "Interface\\AddOns\\ChatPulse\\Textures\\panel_noir.tga",
+        tileTex  = nil,
+        iconTex  = "Interface\\AddOns\\ChatPulse\\Textures\\icon_chatpulse_silver.tga",
+        bg = {0.04, 0.04, 0.05}, side = {0.07, 0.07, 0.09}, header = {0.08, 0.08, 0.10}, surface = {0.03, 0.03, 0.04},
+        border = {0.65, 0.68, 0.74}, accent = {0.88, 0.90, 0.94},
+        btnBg = {0.10, 0.10, 0.13}, btnBorder = {0.55, 0.58, 0.64}, btnHover = {0.18, 0.19, 0.23},
+        btnActive = {0.88, 0.90, 0.94},
+        bubbleIn = {0.11, 0.11, 0.14}, bubbleOut = {0.24, 0.25, 0.30},
+    },
+    slate = {
+        name = "Titanium Gray", accentHex = "CBD5E1",
+        panelTex = "Interface\\AddOns\\ChatPulse\\Textures\\panel_slate.tga",
+        tileTex  = nil,
+        iconTex  = "Interface\\AddOns\\ChatPulse\\Textures\\icon_chatpulse_silver.tga",
+        bg = {0.11, 0.12, 0.15}, side = {0.15, 0.16, 0.20}, header = {0.16, 0.18, 0.22}, surface = {0.09, 0.10, 0.12},
+        border = {0.68, 0.72, 0.78}, accent = {0.82, 0.86, 0.91},
+        btnBg = {0.18, 0.20, 0.24}, btnBorder = {0.58, 0.62, 0.68}, btnHover = {0.26, 0.28, 0.34},
+        btnActive = {0.82, 0.86, 0.91},
+        bubbleIn = {0.19, 0.21, 0.25}, bubbleOut = {0.30, 0.33, 0.39},
+    },
+    borderless = {
+        name = "Borderless Stealth", accentHex = "CBD5E1", borderless = true,
+        panelTex = "Interface\\AddOns\\ChatPulse\\Textures\\panel_borderless.tga",
+        tileTex  = nil,
+        iconTex  = "Interface\\AddOns\\ChatPulse\\Textures\\icon_chatpulse_silver.tga",
+        bg = {0.04, 0.05, 0.06}, side = {0.07, 0.08, 0.10}, header = {0.08, 0.09, 0.11}, surface = {0.03, 0.04, 0.05},
+        border = {0.00, 0.00, 0.00}, accent = {0.84, 0.88, 0.92},
+        btnBg = {0.11, 0.12, 0.15}, btnBorder = {0.00, 0.00, 0.00}, btnHover = {0.20, 0.22, 0.26},
+        btnActive = {0.84, 0.88, 0.92},
+        bubbleIn = {0.11, 0.12, 0.15}, bubbleOut = {0.22, 0.24, 0.29},
+    },
+}
+CP.THEME_ORDER = { "arcane", "obsidian", "carbon", "noir", "slate", "borderless" }
+
+local DEFAULTS = {
+    language = nil, -- auto-detected on first load (WoWTR -> trTR, else GetLocale(), else enUS)
+    theme = "arcane",
+    alpha = 0.70,
+    scale = 1.0,
+    fontSize = 11,
+    soundKey = "tell",
+    playSound = true,
+    showToast = true,
+    autoOpen = false,
+    combatHide = true,
+    autoBusy = false,
+    autoBusyMsg = nil,
+    sendTemplatesInEnglish = true,
+    requestsFilter = true,
+    defaultPopout = true,
+    popoutOnReply = true,
+    autoInvite = false,
+    autoInviteKeywords = "inv,123",
+    autoInviteFriendsOnly = true,
+    autoPruneDays = 0,
+    customTemplates = {},
+    showMinimap = true,
+    showWidget = true,
+    minimapAngle = 200,
+    conversations = {},
+    channels = {},
+}
+
+function CP:Print(msg)
+    if DEFAULT_CHAT_FRAME then
+        DEFAULT_CHAT_FRAME:AddMessage(tostring(msg))
+    end
+end
+
+function CP:GetTheme()
+    local key = (ChatPulseDB and ChatPulseDB.theme) or "obsidian"
+    if not self.THEMES[key] then
+        if ChatPulseDB then ChatPulseDB.theme = "obsidian" end
+        key = "obsidian"
+    end
+    return self.THEMES[key]
+end
+
+function CP:SetTheme(key)
+    if not self.THEMES[key] then return end
+    ChatPulseDB.theme = key
+    if self.ApplyTheme then self:ApplyTheme() end
+    if self.RefreshUI then self:RefreshUI() end
+    if self.RefreshSettingsUI then self:RefreshSettingsUI() end
+    self:Print(string.format(self:L("MSG_THEME_SET"), self.THEMES[key].name))
+end
+
+function CP:GetChatFontSize()
+    local sz = (ChatPulseDB and ChatPulseDB.fontSize) or 11
+    if sz < 9 then sz = 9 end
+    if sz > 20 then sz = 20 end
+    return sz
+end
+
+function CP:AdjustChatFontSize(delta)
+    local cur = self:GetChatFontSize()
+    local nxt = math.max(9, math.min(20, cur + (delta or 0)))
+    if nxt == cur then return end
+    if ChatPulseDB then
+        ChatPulseDB.fontSize = nxt
+    end
+    if self.ApplySmartFonts then self:ApplySmartFonts() end
+    if self.RefreshUI then self:RefreshUI() end
+    if self.RefreshPopouts then self:RefreshPopouts() end
+end
+
+function CP:PlayNotifySound(overrideKey)
+    local key = overrideKey or (ChatPulseDB and ChatPulseDB.soundKey) or "tell"
+    if not overrideKey and ChatPulseDB and ChatPulseDB.playSound == false then return end
+    local info = self.SOUNDS[key]
+    if info and info.id and PlaySound then
+        pcall(PlaySound, info.id, "Master")
+    end
+end
+
+function CP:StripRealm(name)
+    if not name then return "" end
+    local short = strsplit("-", name)
+    return short or name
+end
+
+function CP:NormalizeKey(name, isBNet, bnetID)
+    if isBNet and bnetID then
+        return "bnet:" .. tostring(bnetID)
+    end
+    local clean = tostring(name or ""):gsub("%s+", "")
+    return "char:" .. string.lower(clean)
+end
+
+function CP:GetClassHex(classFile)
+    if classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile] then
+        local c = RAID_CLASS_COLORS[classFile]
+        return string.format("%02x%02x%02x", math.floor(c.r * 255), math.floor(c.g * 255), math.floor(c.b * 255))
+    end
+    return "38BDF8"
+end
+
+function CP:GetClassColorRGB(classFile)
+    if classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile] then
+        local c = RAID_CLASS_COLORS[classFile]
+        return c.r, c.g, c.b
+    end
+    return 0.85, 0.90, 0.96
+end
+
+-- Gather player metadata from Friends / Guild / Group if available
+function CP:LookupPlayerMeta(name)
+    local meta = { isFriend = false, isGuild = false, isGroup = false, online = nil, classFile = nil, zone = nil, level = nil }
+    if not name or name == "" then return meta end
+    local shortTarget = string.lower(self:StripRealm(name))
+
+    -- Check Friends List (Modern C_FriendList or Classic GetFriendInfo)
+    if C_FriendList and C_FriendList.GetNumFriends then
+        local n = C_FriendList.GetNumFriends() or 0
+        for i = 1, n do
+            local info = C_FriendList.GetFriendInfoByIndex(i)
+            if info and info.name and string.lower(self:StripRealm(info.name)) == shortTarget then
+                meta.isFriend = true
+                meta.online = info.connected
+                meta.zone = info.area
+                meta.level = info.level
+                if info.className then
+                    for cf, locName in pairs(LOCALIZED_CLASS_NAMES_MALE or {}) do
+                        if locName == info.className then meta.classFile = cf break end
+                    end
+                    if not meta.classFile then
+                        for cf, locName in pairs(LOCALIZED_CLASS_NAMES_FEMALE or {}) do
+                            if locName == info.className then meta.classFile = cf break end
+                        end
+                    end
+                end
+                break
+            end
+        end
+    elseif GetNumFriends and GetFriendInfo then
+        local n = GetNumFriends() or 0
+        for i = 1, n do
+            local fname, flevel, fclass, farea, fconnected = GetFriendInfo(i)
+            if fname and string.lower(self:StripRealm(fname)) == shortTarget then
+                meta.isFriend = true
+                meta.online = fconnected
+                meta.zone = farea
+                meta.level = flevel
+                break
+            end
+        end
+    end
+
+    -- Check Guild Roster
+    if IsInGuild and IsInGuild() and GetNumGuildMembers then
+        local gCount = GetNumGuildMembers() or 0
+        for i = 1, gCount do
+            local gName, _, _, gLevel, _, gZone, _, _, gOnline, _, gClass = GetGuildRosterInfo(i)
+            if gName and string.lower(self:StripRealm(gName)) == shortTarget then
+                meta.isGuild = true
+                meta.online = gOnline
+                meta.zone = meta.zone or gZone
+                meta.level = meta.level or gLevel
+                meta.classFile = meta.classFile or gClass
+                break
+            end
+        end
+    end
+
+    -- Check Party / Raid
+    if IsInGroup and IsInGroup() then
+        local prefix = (IsInRaid and IsInRaid()) and "raid" or "party"
+        local count = (GetNumGroupMembers and GetNumGroupMembers()) or 0
+        for i = 1, count do
+            local unit = prefix .. i
+            if UnitExists and UnitExists(unit) then
+                local uName = UnitName(unit)
+                if uName and string.lower(self:StripRealm(uName)) == shortTarget then
+                    meta.isGroup = true
+                    meta.online = UnitIsConnected and UnitIsConnected(unit)
+                    local _, cf = UnitClass(unit)
+                    meta.classFile = meta.classFile or cf
+                    meta.level = meta.level or (UnitLevel and UnitLevel(unit))
+                    break
+                end
+            end
+        end
+    end
+
+    return meta
+end
+
+function CP:GetOrCreateConversation(name, isBNet, bnetID, guid)
+    local key = self:NormalizeKey(name, isBNet, bnetID)
+    local conv = ChatPulseDB.conversations[key]
+    if not conv then
+        local meta = isBNet and { isFriend = true, online = true } or self:LookupPlayerMeta(name)
+        local classFile = meta.classFile
+        if not classFile and guid and not IsSecret(guid) and GetPlayerInfoByGUID then
+            local ok, _, engClass = pcall(GetPlayerInfoByGUID, guid)
+            if ok and engClass then classFile = engClass end
+        end
+
+        local known = isBNet or meta.isFriend or meta.isGuild or meta.isGroup
+        local isReq = (ChatPulseDB.requestsFilter ~= false) and (not known)
+
+        conv = {
+            key = key,
+            name = name,
+            shortName = self:StripRealm(name),
+            isBNet = isBNet and true or false,
+            bnetID = bnetID,
+            classFile = classFile,
+            zone = meta.zone,
+            level = meta.level,
+            isFriend = (isBNet or meta.isFriend or meta.isGuild) and true or false,
+            online = meta.online,
+            pinned = false,
+            muted = false,
+            isRequest = isReq,
+            unread = 0,
+            lastTime = time(),
+            draft = "",
+            note = "",
+            messages = {},
+        }
+        ChatPulseDB.conversations[key] = conv
+    else
+        -- Refresh metadata if newly available
+        if name and name ~= "" and not conv.isBNet then
+            conv.name = name
+            conv.shortName = self:StripRealm(name)
+        end
+        if guid and not IsSecret(guid) and not conv.classFile and GetPlayerInfoByGUID then
+            local ok, _, engClass = pcall(GetPlayerInfoByGUID, guid)
+            if ok and engClass then conv.classFile = engClass end
+        end
+        if not conv.isBNet then
+            local meta = self:LookupPlayerMeta(conv.name)
+            if meta.classFile then conv.classFile = meta.classFile end
+            if meta.zone then conv.zone = meta.zone end
+            if meta.level then conv.level = meta.level end
+            if meta.online ~= nil then conv.online = meta.online end
+            if meta.isFriend or meta.isGuild then
+                conv.isFriend = true
+                conv.isRequest = false
+            end
+        end
+    end
+    return conv
+end
+
+function CP:AppendMessage(conv, dir, text, senderName)
+    if not conv or not text or text == "" then return end
+    local now = time()
+    table.insert(conv.messages, {
+        dir = dir, -- "in" | "out" | "sys"
+        text = text,
+        time = now,
+        sender = senderName or (dir == "out" and self:L("YOU") or conv.shortName),
+    })
+    conv.lastTime = now
+end
+
+function CP:GetTotalUnread()
+    local total = 0
+    if not ChatPulseDB or not ChatPulseDB.conversations then return 0 end
+    for _, conv in pairs(ChatPulseDB.conversations) do
+        if not conv.muted then
+            total = total + (conv.unread or 0)
+        end
+    end
+    return total
+end
+
+function CP:MarkRead(key)
+    local conv = key and ChatPulseDB.conversations[key]
+    if conv then
+        conv.unread = 0
+        if self.UpdateMinimapBadge then self:UpdateMinimapBadge() end
+        if self.UpdateWidget then self:UpdateWidget() end
+    end
+end
+
+function CP:SelectConversation(key)
+    if not key or not ChatPulseDB.conversations[key] then return end
+    self.activeChannel = "whisper"
+    self.activeKey = key
+    self:MarkRead(key)
+    if self.RefreshUI then self:RefreshUI() end
+end
+
+-- Channel helpers (Guild / Party / Raid)
+function CP:IsChannelAvailable(chanId)
+    if chanId == "whisper" then return true end
+    if chanId == "guild" then
+        return (IsInGuild and IsInGuild()) and true or false
+    elseif chanId == "party" then
+        if IsInGroup and IsInGroup() then return true end
+        if LE_PARTY_CATEGORY_INSTANCE and IsInGroup and IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then return true end
+        if GetNumPartyMembers and (GetNumPartyMembers() or 0) > 0 then return true end
+        return false
+    elseif chanId == "raid" then
+        if IsInRaid and IsInRaid() then return true end
+        if GetNumRaidMembers and (GetNumRaidMembers() or 0) > 0 then return true end
+        return false
+    end
+    return false
+end
+
+function CP:GetChannelStatusText(chanId)
+    if chanId == "guild" then
+        if not self:IsChannelAvailable("guild") then
+            return "|cff94A3B8" .. self:L("NOT_IN_GUILD") .. "|r"
+        end
+        local gName = GetGuildInfo and GetGuildInfo("player")
+        local onlineCount = 0
+        if GetNumGuildMembers then
+            local _, online = GetNumGuildMembers()
+            if online and online > 0 then onlineCount = online end
+        end
+        local parts = {}
+        if gName and gName ~= "" then table.insert(parts, "<" .. gName .. ">") end
+        if onlineCount > 0 then
+            table.insert(parts, "|cff22C55E" .. tostring(onlineCount) .. " " .. self:L("ONLINE") .. "|r")
+        end
+        return (#parts > 0) and table.concat(parts, "  •  ") or self:L("CHAN_GUILD")
+    elseif chanId == "party" then
+        if not self:IsChannelAvailable("party") then
+            return "|cff94A3B8" .. self:L("NOT_IN_PARTY") .. "|r"
+        end
+        local count = (GetNumGroupMembers and GetNumGroupMembers()) or ((GetNumPartyMembers and GetNumPartyMembers() or 0) + 1)
+        return string.format(self:L("CHAN_MEMBERS"), math.max(1, count))
+    elseif chanId == "raid" then
+        if not self:IsChannelAvailable("raid") then
+            return "|cff94A3B8" .. self:L("NOT_IN_RAID") .. "|r"
+        end
+        local count = (GetNumGroupMembers and GetNumGroupMembers()) or (GetNumRaidMembers and GetNumRaidMembers() or 0)
+        return string.format(self:L("CHAN_MEMBERS"), math.max(1, count))
+    end
+    return ""
+end
+
+function CP:SelectChannel(chanId)
+    if not self.CHANNEL_META[chanId] then return end
+    self.activeChannel = chanId
+    if chanId ~= "whisper" and self.channels[chanId] then
+        self.channels[chanId].unread = 0
+    end
+    if self.RefreshUI then self:RefreshUI() end
+end
+
+function CP:ClearChannel(chanId)
+    local ch = chanId and self.channels[chanId]
+    if not ch then return end
+    ch.messages = {}
+    ch.unread = 0
+    if self.RefreshUI then self:RefreshUI() end
+end
+
+function CP:FormatChannelExport(chanId)
+    local ch = chanId and self.channels[chanId]
+    if not ch or not ch.messages or #ch.messages == 0 then return "" end
+    local lines = {}
+    for i = 1, #ch.messages do
+        local m = ch.messages[i]
+        local ts = m.time and date("%Y-%m-%d %H:%M", m.time) or ""
+        local who = (m.dir == "out") and self:L("YOU") or (m.sender or "?")
+        table.insert(lines, string.format("[%s] %s: %s", ts, who, self:StripWoWFormatting(m.text)))
+    end
+    return table.concat(lines, "\n")
+end
+
+function CP:HandleChannelMessage(chanId, sender, msg, guid, tag)
+    if IsSecret(sender) or IsSecret(msg) then return end
+    if not sender or sender == "" or not msg or msg == "" then return end
+    local ch = self.channels[chanId]
+    if not ch then return end
+
+    local shortSender = self:StripRealm(sender)
+    local pName = UnitName and UnitName("player") or ""
+    local pGuid = UnitGUID and UnitGUID("player")
+    local isSelf = false
+    if guid and not IsSecret(guid) and pGuid and not IsSecret(pGuid) and guid == pGuid then
+        isSelf = true
+    elseif pName ~= "" and string.lower(shortSender) == string.lower(self:StripRealm(pName)) then
+        isSelf = true
+    end
+
+    local classFile = nil
+    if isSelf then
+        if UnitClass then
+            local _, cf = UnitClass("player")
+            classFile = cf
+        end
+    else
+        if guid and not IsSecret(guid) and GetPlayerInfoByGUID then
+            local ok, _, engClass = pcall(GetPlayerInfoByGUID, guid)
+            if ok and engClass then classFile = engClass end
+        end
+        if not classFile then
+            local meta = self:LookupPlayerMeta(sender)
+            classFile = meta and meta.classFile
+        end
+    end
+
+    table.insert(ch.messages, {
+        dir = isSelf and "out" or "in",
+        text = msg,
+        time = time(),
+        sender = isSelf and self:L("YOU") or shortSender,
+        fullSender = isSelf and nil or sender,
+        classFile = classFile,
+        tag = tag,
+    })
+    if #ch.messages > 150 then
+        table.remove(ch.messages, 1)
+    end
+
+    if not isSelf then
+        local mainVisible = self.mainFrame and self.mainFrame:IsShown()
+        local isViewingThis = mainVisible and (self.activeChannel == chanId)
+        if not isViewingThis then
+            ch.unread = (ch.unread or 0) + 1
+        end
+    end
+
+    if self.mainFrame and self.mainFrame:IsShown() and self.RefreshUI then
+        self:RefreshUI()
+    end
+end
+
+function CP:PushSentHistory(text)
+    local s = tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if s == "" then return end
+    if self.sentHistory[#self.sentHistory] == s then return end
+    table.insert(self.sentHistory, s)
+    if #self.sentHistory > 30 then
+        table.remove(self.sentHistory, 1)
+    end
+end
+
+function CP:InvitePlayerByName(name)
+    if not name or name == "" then return end
+    local invFn = (C_PartyInfo and C_PartyInfo.InviteUnit) or InviteUnit
+    if invFn then pcall(invFn, name) end
+end
+
+function CP:GetLocalPlayerInfo(name)
+    if not name or name == "" then return nil end
+    local shortTarget = string.lower(self:StripRealm(name))
+    local info = {
+        name = self:StripRealm(name),
+        fullName = name,
+        level = nil,
+        classFile = nil,
+        classStr = nil,
+        guild = nil,
+        rank = nil,
+        zone = nil,
+        online = nil,
+        found = false,
+    }
+
+    -- Check Guild Roster
+    if IsInGuild and IsInGuild() and GetNumGuildMembers then
+        local gCount = GetNumGuildMembers() or 0
+        local myGuild = GetGuildInfo and GetGuildInfo("player")
+        for i = 1, gCount do
+            local gName, gRank, _, gLevel, gClassLoc, gZone, _, _, gOnline, _, gClass = GetGuildRosterInfo(i)
+            if gName and string.lower(self:StripRealm(gName)) == shortTarget then
+                info.found = true
+                info.name = self:StripRealm(gName)
+                info.fullName = gName
+                info.level = gLevel
+                info.classFile = gClass
+                info.classStr = gClassLoc
+                info.guild = myGuild
+                info.rank = gRank
+                info.zone = gZone
+                info.online = gOnline and true or false
+                break
+            end
+        end
+    end
+
+    -- Check Party / Raid
+    if IsInGroup and IsInGroup() then
+        local prefix = (IsInRaid and IsInRaid()) and "raid" or "party"
+        local count = (GetNumGroupMembers and GetNumGroupMembers()) or 0
+        for i = 1, count do
+            local unit = prefix .. i
+            if UnitExists and UnitExists(unit) then
+                local uName = UnitName(unit)
+                if uName and string.lower(self:StripRealm(uName)) == shortTarget then
+                    info.found = true
+                    info.online = (UnitIsConnected and UnitIsConnected(unit)) and true or false
+                    local locClass, cf = UnitClass(unit)
+                    info.classFile = info.classFile or cf
+                    info.classStr = info.classStr or locClass
+                    info.level = info.level or (UnitLevel and UnitLevel(unit))
+                    local uGuild = GetGuildInfo and GetGuildInfo(unit)
+                    if uGuild and uGuild ~= "" then info.guild = info.guild or uGuild end
+                    break
+                end
+            end
+        end
+    end
+
+    -- Check Friends List
+    if C_FriendList and C_FriendList.GetNumFriends then
+        local n = C_FriendList.GetNumFriends() or 0
+        for i = 1, n do
+            local fi = C_FriendList.GetFriendInfoByIndex(i)
+            if fi and fi.name and string.lower(self:StripRealm(fi.name)) == shortTarget then
+                info.found = true
+                info.online = fi.connected and true or false
+                info.zone = info.zone or fi.area
+                info.level = info.level or fi.level
+                info.classStr = info.classStr or fi.className
+                break
+            end
+        end
+    elseif GetNumFriends and GetFriendInfo then
+        local n = GetNumFriends() or 0
+        for i = 1, n do
+            local fname, flevel, fclass, farea, fconnected = GetFriendInfo(i)
+            if fname and string.lower(self:StripRealm(fname)) == shortTarget then
+                info.found = true
+                info.online = fconnected and true or false
+                info.zone = info.zone or farea
+                info.level = info.level or flevel
+                info.classStr = info.classStr or fclass
+                break
+            end
+        end
+    end
+
+    if info.classFile and not info.classStr and LOCALIZED_CLASS_NAMES_MALE then
+        info.classStr = LOCALIZED_CLASS_NAMES_MALE[info.classFile]
+    end
+    return info.found and info or nil
+end
+
+function CP:GetCachedConversationInfo(name)
+    if not name or name == "" or not ChatPulseDB or not ChatPulseDB.conversations then return nil end
+    local shortTarget = string.lower(self:StripRealm(name))
+    for _, conv in pairs(ChatPulseDB.conversations) do
+        if conv and not conv.isBNet and conv.name and string.lower(self:StripRealm(conv.name)) == shortTarget then
+            local classStr = conv.classFile and LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[conv.classFile]
+            return {
+                name = conv.shortName or self:StripRealm(conv.name),
+                fullName = conv.name,
+                level = conv.level,
+                classFile = conv.classFile,
+                classStr = classStr,
+                zone = conv.zone,
+                online = conv.online,
+                note = conv.note,
+                cachedOnly = true,
+            }
+        end
+    end
+    return nil
+end
+
+function CP:WhoPlayerByName(name)
+    if not name or name == "" then return end
+    local short = self:StripRealm(name)
+
+    -- 1. Instant local lookup (Guild / Party / Raid / Friends) -> 0ms, zero taint!
+    local localInfo = self:GetLocalPlayerInfo(name)
+    if localInfo then
+        if self.ShowWhoPopup then
+            self:ShowWhoPopup(localInfo)
+        end
+        return
+    end
+
+    -- 2. Never call protected SendWho() directly from untrusted Lua (causes ADDON_ACTION_BLOCKED).
+    -- Show cached ChatPulse metadata immediately + a secure /who macro button inside the Who card,
+    -- and listen for WHO_LIST_UPDATE to fill in live server details when the user clicks /who!
+    self.pendingWhoTarget = short
+    self.pendingWhoFull = name
+    self.pendingWhoTime = GetTime and GetTime() or time()
+
+    local cached = self:GetCachedConversationInfo(name)
+    if self.ShowWhoPopup then
+        if cached then
+            cached.canRunWho = true
+            self:ShowWhoPopup(cached)
+        else
+            self:ShowWhoPopup({
+                name = short,
+                fullName = name,
+                canRunWho = true,
+            })
+        end
+    end
+end
+
+function CP:HandleWhoListUpdate()
+    if not self.pendingWhoTarget then return end
+    local now = GetTime and GetTime() or time()
+    if (now - (self.pendingWhoTime or 0)) > 30 then
+        self.pendingWhoTarget = nil
+        return
+    end
+
+    local targetLower = string.lower(self.pendingWhoTarget)
+    local matched = nil
+
+    if C_FriendList and C_FriendList.GetNumWhoResults and C_FriendList.GetWhoInfo then
+        local num = C_FriendList.GetNumWhoResults() or 0
+        for i = 1, num do
+            local wi = C_FriendList.GetWhoInfo(i)
+            if wi and wi.fullName then
+                local sn = self:StripRealm(wi.fullName)
+                if string.lower(sn) == targetLower or num == 1 then
+                    matched = {
+                        name = sn,
+                        fullName = wi.fullName,
+                        level = wi.level,
+                        classFile = wi.filename,
+                        classStr = wi.classStr,
+                        race = wi.raceStr,
+                        guild = wi.fullGuildName,
+                        zone = wi.area,
+                        online = true,
+                    }
+                    break
+                end
+            end
+        end
+    elseif GetNumWhoResults and GetWhoInfo then
+        local num = GetNumWhoResults() or 0
+        for i = 1, num do
+            local wName, wGuild, wLevel, wRace, wClass, wZone, wClassFile = GetWhoInfo(i)
+            if wName then
+                local sn = self:StripRealm(wName)
+                if string.lower(sn) == targetLower or num == 1 then
+                    matched = {
+                        name = sn,
+                        fullName = wName,
+                        level = wLevel,
+                        classFile = wClassFile,
+                        classStr = wClass,
+                        race = wRace,
+                        guild = wGuild,
+                        zone = wZone,
+                        online = true,
+                    }
+                    break
+                end
+            end
+        end
+    end
+
+    local fallbackName = self.pendingWhoTarget
+    local fallbackFull = self.pendingWhoFull or fallbackName
+    self.pendingWhoTarget = nil
+
+    if self.ShowWhoPopup then
+        if matched then
+            self:ShowWhoPopup(matched)
+        else
+            self:ShowWhoPopup({
+                name = fallbackName,
+                fullName = fallbackFull,
+                notFound = true,
+            })
+        end
+    end
+end
+
+function CP:SendChannelMessage(chanId, text)
+    local ch = chanId and self.channels[chanId]
+    if not ch then return end
+    text = tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if text == "" then return end
+
+    if not self:IsChannelAvailable(chanId) then return end
+
+    text = self:ResolveTemplate(text)
+    self:PushSentHistory(text)
+    ch.draft = ""
+
+    local chatType = "GUILD"
+    if chanId == "party" then
+        if LE_PARTY_CATEGORY_INSTANCE and IsInGroup and IsInGroup(LE_PARTY_CATEGORY_INSTANCE)
+            and not (LE_PARTY_CATEGORY_HOME and IsInGroup(LE_PARTY_CATEGORY_HOME)) then
+            chatType = "INSTANCE_CHAT"
+        else
+            chatType = "PARTY"
+        end
+    elseif chanId == "raid" then
+        if LE_PARTY_CATEGORY_INSTANCE and IsInGroup and IsInGroup(LE_PARTY_CATEGORY_INSTANCE)
+            and not (LE_PARTY_CATEGORY_HOME and IsInGroup(LE_PARTY_CATEGORY_HOME)) then
+            chatType = "INSTANCE_CHAT"
+        else
+            chatType = "RAID"
+        end
+    end
+
+    local sendFn = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+    if sendFn then
+        local chunks = self:SplitLongMessage(text, 255)
+        for i, chunk in ipairs(chunks) do
+            if i == 1 or not (C_Timer and C_Timer.After) then
+                pcall(sendFn, chunk, chatType)
+            else
+                C_Timer.After((i - 1) * 0.15, function()
+                    pcall(sendFn, chunk, chatType)
+                end)
+            end
+        end
+    end
+end
+
+-- Location & Coordinates helpers (Classic / Forever / Retail safe)
+function CP:GetPlayerCoords()
+    if C_Map and C_Map.GetBestMapForUnit and C_Map.GetPlayerMapPosition then
+        local okMap, mapID = pcall(C_Map.GetBestMapForUnit, "player")
+        if okMap and mapID then
+            local okPos, pos = pcall(C_Map.GetPlayerMapPosition, mapID, "player")
+            if okPos and pos and pos.GetXY then
+                local x, y = pos:GetXY()
+                if x and y and (x > 0 or y > 0) then
+                    return string.format("%.1f, %.1f", x * 100, y * 100)
+                end
+            end
+        end
+    elseif GetPlayerMapPosition then
+        local ok, x, y = pcall(GetPlayerMapPosition, "player")
+        if ok and x and y and (x > 0 or y > 0) then
+            return string.format("%.1f, %.1f", x * 100, y * 100)
+        end
+    end
+    return nil
+end
+
+function CP:GetPlayerLocationText()
+    local zone = (GetRealZoneText and GetRealZoneText()) or (GetZoneText and GetZoneText()) or self:L("UNKNOWN_ZONE")
+    local sub = GetSubZoneText and GetSubZoneText() or ""
+    local coords = self:GetPlayerCoords()
+    local base = zone
+    if sub ~= "" and sub ~= zone then
+        base = zone .. " - " .. sub
+    end
+    if coords then
+        return base .. " (" .. coords .. ")"
+    end
+    return base
+end
+
+-- UTF-8 & WoW Hyperlink-safe message splitter for 255-byte chat limit
+local function SplitIntoTokens(text)
+    local tokens = {}
+    local pos = 1
+    local len = #text
+    while pos <= len do
+        local s1, e1 = text:find("|c%x%x%x%x%x%x%x%x|H.-|h.-|h|r", pos)
+        local s2, e2 = text:find("|cn[^:]+:|H.-|h.-|h|r", pos)
+        local s3, e3 = text:find("|H.-|h.-|h", pos)
+        local s, e = s1, e1
+        if s2 and (not s or s2 < s) then s, e = s2, e2 end
+        if s3 and (not s or s3 < s) then s, e = s3, e3 end
+        if s then
+            if s > pos then
+                table.insert(tokens, { kind = "text", val = text:sub(pos, s - 1) })
+            end
+            table.insert(tokens, { kind = "link", val = text:sub(s, e) })
+            pos = e + 1
+        else
+            table.insert(tokens, { kind = "text", val = text:sub(pos) })
+            break
+        end
+    end
+    return tokens
+end
+
+local function SafeUTF8Cut(str, maxBytes)
+    if #str <= maxBytes then return str, "" end
+    local cut = maxBytes
+    -- Prefer cutting at a space if reasonably close
+    local lastSpace = nil
+    for i = cut, math.max(1, cut - 40), -1 do
+        if str:byte(i) == 32 then
+            lastSpace = i
+            break
+        end
+    end
+    if lastSpace and lastSpace > 1 then
+        local left = str:sub(1, lastSpace - 1):gsub("%s+$", "")
+        local right = str:sub(lastSpace + 1):gsub("^%s+", "")
+        return left, right
+    end
+    -- Avoid cutting inside a UTF-8 multibyte sequence (continuation bytes: 0x80..0xBF)
+    while cut > 1 do
+        local nextB = str:byte(cut + 1)
+        if nextB and nextB >= 128 and nextB < 192 then
+            cut = cut - 1
+        else
+            break
+        end
+    end
+    return str:sub(1, cut), str:sub(cut + 1)
+end
+
+function CP:SplitLongMessage(text, maxBytes)
+    maxBytes = maxBytes or 255
+    text = tostring(text or "")
+    if #text <= maxBytes then
+        return { text }
+    end
+
+    local limit = math.max(40, maxBytes - 8) -- reserve room for "(1/2) "
+    local tokens = SplitIntoTokens(text)
+    local rawChunks = {}
+    local cur = ""
+
+    local function Flush()
+        local trimmed = cur:gsub("^%s+", ""):gsub("%s+$", "")
+        if trimmed ~= "" then
+            table.insert(rawChunks, trimmed)
+        end
+        cur = ""
+    end
+
+    for _, tok in ipairs(tokens) do
+        if tok.kind == "link" then
+            if #cur > 0 and (#cur + #tok.val) > limit then
+                Flush()
+            end
+            cur = cur .. tok.val
+        else
+            local rem = tok.val
+            while #rem > 0 do
+                local spaceLeft = limit - #cur
+                if spaceLeft <= 0 then
+                    Flush()
+                    spaceLeft = limit
+                end
+                if #rem <= spaceLeft then
+                    cur = cur .. rem
+                    rem = ""
+                else
+                    local left, right = SafeUTF8Cut(rem, spaceLeft)
+                    if left == "" and #cur > 0 then
+                        Flush()
+                    else
+                        cur = cur .. left
+                        Flush()
+                        rem = right
+                    end
+                end
+            end
+        end
+    end
+    Flush()
+
+    if #rawChunks <= 1 then
+        return { text }
+    end
+
+    local total = #rawChunks
+    local out = {}
+    for i = 1, total do
+        table.insert(out, string.format("(%d/%d) %s", i, total, rawChunks[i]))
+    end
+    return out
+end
+
+-- Safe URL Linkifier & Search Highlighter (never corrupts existing WoW hyperlinks)
+local function TransformPlainSegments(text, fn)
+    if not text or text == "" then return "" end
+    local out = {}
+    local pos = 1
+    local len = #text
+    while pos <= len do
+        local s1, e1 = text:find("|c%x%x%x%x%x%x%x%x|H.-|h.-|h|r", pos)
+        local s2, e2 = text:find("|cn[^:]+:|H.-|h.-|h|r", pos)
+        local s3, e3 = text:find("|H.-|h.-|h", pos)
+        local s4, e4 = text:find("|T.-|t", pos)
+        local s, e = s1, e1
+        if s2 and (not s or s2 < s) then s, e = s2, e2 end
+        if s3 and (not s or s3 < s) then s, e = s3, e3 end
+        if s4 and (not s or s4 < s) then s, e = s4, e4 end
+        if s then
+            if s > pos then
+                local transformed = fn(text:sub(pos, s - 1))
+                table.insert(out, transformed or "")
+            end
+            table.insert(out, text:sub(s, e))
+            pos = e + 1
+        else
+            local transformed = fn(text:sub(pos))
+            table.insert(out, transformed or "")
+            break
+        end
+    end
+    return table.concat(out)
+end
+
+local function LinkifyPlain(segment)
+    -- Match http(s)://..., www...., or well-known WoW community domains
+    local function WrapUrl(raw)
+        local url, trail = raw:match("^(.-)([%.,!%?;:%)]*)$")
+        if not url or #url < 6 then return raw end
+        return "|cff60A5FA|Hcpurl:" .. url .. "|h[" .. url .. "]|h|r" .. (trail or "")
+    end
+    local s = segment
+    s = s:gsub("https?://[%w%-%._~:/%?#%[%]@!$&'%(%)%*%+,;=%%]+", WrapUrl)
+    -- Avoid double-wrapping already wrapped links
+    s = TransformPlainSegments(s, function(sub)
+        sub = sub:gsub("www%.[%w%-%._~:/%?#%[%]@!$&'%(%)%*%+,;=%%]+", WrapUrl)
+        return sub
+    end)
+    s = TransformPlainSegments(s, function(sub)
+        sub = sub:gsub("[Dd]iscord%.gg/[%w%-]+", WrapUrl)
+        sub = sub:gsub("[Dd]iscord%.com/invite/[%w%-]+", WrapUrl)
+        sub = sub:gsub("[Ww]owhead%.com/[%w%-%._~/%?=&]+", WrapUrl)
+        sub = sub:gsub("[Ww]arcraftlogs%.com/[%w%-%._~/%?=&]+", WrapUrl)
+        sub = sub:gsub("[Rr]aider%.io/[%w%-%._~/%?=&]+", WrapUrl)
+        return sub
+    end)
+    return s
+end
+
+function CP:LinkifyURLs(text)
+    if not text or text == "" then return "" end
+    return TransformPlainSegments(tostring(text), LinkifyPlain)
+end
+
+function CP:HighlightSearchText(text, query)
+    if not text or text == "" or not query or query == "" then return text or "" end
+    local qLower = string.lower(query)
+    local qLen = #qLower
+    if qLen == 0 then return text end
+    return TransformPlainSegments(text, function(seg)
+        local segLower = string.lower(seg)
+        if not segLower:find(qLower, 1, true) then
+            return seg
+        end
+        local parts = {}
+        local pos = 1
+        while pos <= #seg do
+            local s, e = segLower:find(qLower, pos, true)
+            if not s then
+                table.insert(parts, seg:sub(pos))
+                break
+            end
+            if s > pos then
+                table.insert(parts, seg:sub(pos, s - 1))
+            end
+            table.insert(parts, "|cffFDE047" .. seg:sub(s, e) .. "|r")
+            pos = e + 1
+        end
+        return table.concat(parts)
+    end)
+end
+
+local RAID_ICON_TAGS = {
+    rt1 = 1, star = 1,
+    rt2 = 2, circle = 2, coin = 2,
+    rt3 = 3, diamond = 3,
+    rt4 = 4, triangle = 4,
+    rt5 = 5, moon = 5,
+    rt6 = 6, square = 6,
+    rt7 = 7, cross = 7, x = 7,
+    rt8 = 8, skull = 8,
+}
+
+function CP:ReplaceRaidIcons(text)
+    if not text or text == "" then return "" end
+    return TransformPlainSegments(tostring(text), function(seg)
+        local replaced = seg:gsub("{([^}%s]+)}", function(tag)
+            local lower = string.lower(tag)
+            local idx = RAID_ICON_TAGS[lower]
+            if not idx and ICON_TAG_LIST and ICON_TAG_LIST[lower] then
+                idx = tonumber(ICON_TAG_LIST[lower])
+            end
+            if idx and idx >= 1 and idx <= 8 then
+                return "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_" .. tostring(idx) .. ":0|t"
+            end
+            return "{" .. tag .. "}"
+        end)
+        return replaced
+    end)
+end
+
+function CP:FormatMessageForDisplay(text, searchQuery)
+    local formatted = self:LinkifyURLs(text or "")
+    formatted = self:ReplaceRaidIcons(formatted)
+    if searchQuery and searchQuery ~= "" then
+        formatted = self:HighlightSearchText(formatted, searchQuery)
+    end
+    return formatted
+end
+
+function CP:OpenConversationPreferred(key, focusInput)
+    if not key or not ChatPulseDB or not ChatPulseDB.conversations[key] then return end
+    if ChatPulseDB.defaultPopout ~= false and self.PopOutConversation then
+        self:PopOutConversation(key, focusInput)
+    else
+        self:SelectConversation(key)
+        if self.ShowMainWindow then self:ShowMainWindow(focusInput) end
+    end
+end
+
+function CP:GetLastIncomingConversationKey()
+    if self.lastIncomingKey and ChatPulseDB and ChatPulseDB.conversations and ChatPulseDB.conversations[self.lastIncomingKey] then
+        return self.lastIncomingKey
+    end
+    local bestKey, bestTime = nil, 0
+    for k, conv in pairs((ChatPulseDB and ChatPulseDB.conversations) or {}) do
+        if conv and (conv.lastTime or 0) > bestTime then
+            bestTime = conv.lastTime or 0
+            bestKey = k
+        end
+    end
+    return bestKey
+end
+
+function CP:HandleReplyKeyHook(chatFrame)
+    if not ChatPulseDB or ChatPulseDB.popoutOnReply == false then return end
+    if not self.PopOutConversation then return end
+
+    local target, tellType = nil, nil
+    if ChatEdit_GetLastTellTarget then
+        local ok, t, tt = pcall(ChatEdit_GetLastTellTarget)
+        if ok and t and not IsSecret(t) and t ~= "" then
+            target, tellType = t, tt
+        end
+    elseif ChatFrameUtil and ChatFrameUtil.GetLastTellTarget then
+        local ok, t, tt = pcall(ChatFrameUtil.GetLastTellTarget)
+        if ok and t and not IsSecret(t) and t ~= "" then
+            target, tellType = t, tt
+        end
+    end
+
+    local key = nil
+    if target then
+        if tellType == "BN_WHISPER" then
+            -- Match existing BNet conversation by name
+            local lowerT = string.lower(tostring(target))
+            for k, conv in pairs(ChatPulseDB.conversations or {}) do
+                if conv and conv.isBNet and string.lower(tostring(conv.name or "")) == lowerT then
+                    key = k
+                    break
+                end
+            end
+        else
+            local conv = self:GetOrCreateConversation(target, false, nil, nil)
+            if conv then key = conv.key end
+        end
+    end
+    if not key then
+        key = self:GetLastIncomingConversationKey()
+    end
+    if not key then return end
+
+    -- Cleanly deactivate Blizzard's default chat input box so typing goes straight into ChatPulse
+    local eb = (ChatEdit_GetActiveWindow and ChatEdit_GetActiveWindow())
+        or (chatFrame and chatFrame.editBox)
+        or (DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.editBox)
+    if eb then
+        if ChatEdit_DeactivateChat then
+            pcall(ChatEdit_DeactivateChat, eb)
+        else
+            pcall(eb.ClearFocus, eb)
+            pcall(eb.Hide, eb)
+        end
+    end
+
+    if self.HideToast then self:HideToast() end
+    self:OpenConversationPreferred(key, true)
+end
+
+function CP:StartNewConversation(targetName)
+    targetName = tostring(targetName or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if targetName == "" then return end
+    local conv = self:GetOrCreateConversation(targetName, false, nil, nil)
+    conv.isRequest = false
+    self.activeTab = "all"
+    self:SelectConversation(conv.key)
+    if self.ShowMainWindow then self:ShowMainWindow(true) end
+end
+
+function CP:GetOutboundTemplate(key)
+    if ChatPulseDB and ChatPulseDB.sendTemplatesInEnglish ~= false then
+        return self:LFor(key, "enUS")
+    end
+    return self:L(key)
+end
+
+function CP:ResolveTemplate(text)
+    local zone = (GetRealZoneText and GetRealZoneText()) or (GetZoneText and GetZoneText()) or self:L("UNKNOWN_ZONE")
+    local pname = (UnitName and UnitName("player")) or "Player"
+    local _, pclass = UnitClass and UnitClass("player")
+    local plevel = (UnitLevel and UnitLevel("player")) or ""
+    local ilvl = ""
+    if GetAverageItemLevel then
+        local ok, avg = pcall(GetAverageItemLevel)
+        if ok and avg then ilvl = tostring(math.floor(avg)) end
+    end
+
+    local coords = self:GetPlayerCoords() or zone
+    local location = self:GetPlayerLocationText()
+
+    local res = tostring(text or "")
+    res = res:gsub("{zone}", zone)
+    res = res:gsub("{coords}", coords)
+    res = res:gsub("{location}", location)
+    res = res:gsub("{name}", pname)
+    res = res:gsub("{class}", pclass or "")
+    res = res:gsub("{level}", tostring(plevel))
+    res = res:gsub("{ilvl}", ilvl)
+    return res
+end
+
+function CP:SendMessageTo(key, text)
+    local conv = key and ChatPulseDB.conversations[key]
+    if not conv then return end
+    text = tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if text == "" then return end
+
+    text = self:ResolveTemplate(text)
+    self:PushSentHistory(text)
+    conv.isRequest = false
+    conv.draft = ""
+
+    -- Simulated test contact handling
+    if conv.isTest then
+        self:AppendMessage(conv, "out", text, self:L("YOU"))
+        self:MarkRead(key)
+        if self.RefreshUI then self:RefreshUI() end
+        if self.RefreshPopouts then self:RefreshPopouts(key) end
+        if C_Timer and C_Timer.After then
+            C_Timer.After(1.1, function()
+                self:HandleIncoming("in", conv.name, "ChatPulse test echo: " .. text, false, nil, nil, true)
+            end)
+        end
+        return
+    end
+
+    if conv.isBNet and conv.bnetID and BNSendWhisper then
+        local chunks = self:SplitLongMessage(text, 500)
+        for i, chunk in ipairs(chunks) do
+            if i == 1 or not (C_Timer and C_Timer.After) then
+                pcall(BNSendWhisper, conv.bnetID, chunk)
+            else
+                C_Timer.After((i - 1) * 0.15, function()
+                    pcall(BNSendWhisper, conv.bnetID, chunk)
+                end)
+            end
+        end
+    else
+        local sendFn = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+        if sendFn then
+            local chunks = self:SplitLongMessage(text, 255)
+            for i, chunk in ipairs(chunks) do
+                if i == 1 or not (C_Timer and C_Timer.After) then
+                    pcall(sendFn, chunk, "WHISPER", nil, conv.name)
+                else
+                    C_Timer.After((i - 1) * 0.15, function()
+                        pcall(sendFn, chunk, "WHISPER", nil, conv.name)
+                    end)
+                end
+            end
+        end
+    end
+end
+
+-- Custom Quick Templates CRUD
+function CP:GetCustomTemplates()
+    if not ChatPulseDB then return {} end
+    if not ChatPulseDB.customTemplates then
+        ChatPulseDB.customTemplates = {}
+    end
+    return ChatPulseDB.customTemplates
+end
+
+function CP:AddCustomTemplate(label, text)
+    text = tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if text == "" then return end
+    label = tostring(label or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if label == "" then
+        label = (#text > 28) and (text:sub(1, 27) .. "…") or text
+    end
+    local list = self:GetCustomTemplates()
+    table.insert(list, { label = label, text = text })
+    if self.RefreshPhrasebook then self:RefreshPhrasebook() end
+end
+
+function CP:UpdateCustomTemplate(index, label, text)
+    local list = self:GetCustomTemplates()
+    if not index or not list[index] then return end
+    text = tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if text == "" then return end
+    label = tostring(label or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if label == "" then
+        label = (#text > 28) and (text:sub(1, 27) .. "…") or text
+    end
+    list[index].label = label
+    list[index].text = text
+    if self.RefreshPhrasebook then self:RefreshPhrasebook() end
+end
+
+function CP:DeleteCustomTemplate(index)
+    local list = self:GetCustomTemplates()
+    if not index or not list[index] then return end
+    table.remove(list, index)
+    if self.RefreshPhrasebook then self:RefreshPhrasebook() end
+end
+
+-- Auto-Prune old read, unpinned conversations
+function CP:PruneOldConversations(silent)
+    if not ChatPulseDB or not ChatPulseDB.conversations then return 0 end
+    local days = tonumber(ChatPulseDB.autoPruneDays) or 0
+    if days <= 0 then return 0 end
+    local cutoff = time() - (days * 86400)
+    local removed = 0
+    for key, conv in pairs(ChatPulseDB.conversations) do
+        if conv and not conv.pinned and (conv.unread or 0) == 0 then
+            local lastT = tonumber(conv.lastTime) or 0
+            if lastT > 0 and lastT < cutoff then
+                ChatPulseDB.conversations[key] = nil
+                if self.activeKey == key then
+                    self.activeKey = nil
+                end
+                removed = removed + 1
+            end
+        end
+    end
+    if removed > 0 then
+        if self.RefreshUI then self:RefreshUI() end
+        if self.UpdateMinimapBadge then self:UpdateMinimapBadge() end
+        if self.UpdateWidget then self:UpdateWidget() end
+        if not silent then
+            self:Print(string.format(self:L("MSG_PRUNED"), removed, days))
+        end
+    end
+    return removed
+end
+
+function CP:GetRequestCount()
+    local count = 0
+    if not ChatPulseDB or not ChatPulseDB.conversations then return 0 end
+    for _, conv in pairs(ChatPulseDB.conversations) do
+        if conv and conv.isRequest then
+            count = count + 1
+        end
+    end
+    return count
+end
+
+-- Quick Actions
+function CP:InviteContact(key)
+    local conv = key and ChatPulseDB.conversations[key]
+    if not conv or conv.isTest then return end
+    if conv.isBNet and conv.bnetID and BNInviteFriend then
+        pcall(BNInviteFriend, conv.bnetID)
+    else
+        local invFn = (C_PartyInfo and C_PartyInfo.InviteUnit) or InviteUnit
+        if invFn then pcall(invFn, conv.name) end
+    end
+end
+
+function CP:WhoContact(key)
+    local conv = key and ChatPulseDB.conversations[key]
+    if not conv or conv.isBNet or conv.isTest then return end
+    self:WhoPlayerByName(conv.name)
+end
+
+function CP:AddFriendByName(name)
+    if not name or name == "" then return end
+    local addFn = (C_FriendList and C_FriendList.AddFriend) or AddFriend
+    if addFn then
+        pcall(addFn, name)
+    end
+end
+
+function CP:AddFriendContact(key)
+    local conv = key and ChatPulseDB.conversations[key]
+    if not conv or conv.isBNet or conv.isTest then return end
+    self:AddFriendByName(conv.name)
+end
+
+function CP:TradePlayerByName(name)
+    if not name or name == "" then return end
+    if not InitiateTrade then return end
+    local shortTarget = string.lower(self:StripRealm(name))
+
+    -- 1. Check current target
+    if UnitExists and UnitExists("target") then
+        local tName = UnitName("target")
+        if tName and string.lower(self:StripRealm(tName)) == shortTarget then
+            pcall(InitiateTrade, "target")
+            return
+        end
+    end
+    -- 2. Check mouseover
+    if UnitExists and UnitExists("mouseover") then
+        local mName = UnitName("mouseover")
+        if mName and string.lower(self:StripRealm(mName)) == shortTarget then
+            pcall(InitiateTrade, "mouseover")
+            return
+        end
+    end
+    -- 3. Check party / raid unit tokens
+    if IsInGroup and IsInGroup() then
+        local prefix = (IsInRaid and IsInRaid()) and "raid" or "party"
+        local count = (GetNumGroupMembers and GetNumGroupMembers()) or 0
+        for i = 1, count do
+            local unit = prefix .. i
+            if UnitExists and UnitExists(unit) then
+                local uName = UnitName(unit)
+                if uName and string.lower(self:StripRealm(uName)) == shortTarget then
+                    pcall(InitiateTrade, unit)
+                    return
+                end
+            end
+        end
+    end
+
+    self:Print(string.format(self:L("MSG_TRADE_NEED_TARGET"), self:StripRealm(name)))
+end
+
+function CP:TradeContact(key)
+    local conv = key and ChatPulseDB.conversations[key]
+    if not conv or conv.isBNet or conv.isTest then return end
+    self:TradePlayerByName(conv.name)
+end
+
+function CP:CanInviteToGroup()
+    local inGroup = (IsInGroup and IsInGroup()) or (GetNumPartyMembers and (GetNumPartyMembers() or 0) > 0) or (GetNumRaidMembers and (GetNumRaidMembers() or 0) > 0)
+    if not inGroup then return true end
+    if UnitIsGroupLeader and UnitIsGroupLeader("player") then return true end
+    if UnitIsGroupAssistant and UnitIsGroupAssistant("player") then return true end
+    if IsPartyLeader and IsPartyLeader() then return true end
+    if IsRaidLeader and IsRaidLeader() then return true end
+    if IsRaidOfficer and IsRaidOfficer() then return true end
+    return false
+end
+
+function CP:CheckAutoInvite(conv, msg)
+    if not conv or conv.isTest or not msg or not ChatPulseDB or not ChatPulseDB.autoInvite then return end
+    local kwRaw = tostring(ChatPulseDB.autoInviteKeywords or "")
+    if kwRaw == "" then return end
+
+    local cleanedMsg = string.lower(tostring(msg):gsub("^%s+", ""):gsub("%s+$", ""))
+    if cleanedMsg == "" then return end
+
+    local matchedKw = nil
+    for kw in kwRaw:gmatch("[^,;]+") do
+        local k = string.lower(kw:gsub("^%s+", ""):gsub("%s+$", ""))
+        if k ~= "" and cleanedMsg == k then
+            matchedKw = k
+            break
+        end
+    end
+    if not matchedKw then return end
+
+    if ChatPulseDB.autoInviteFriendsOnly ~= false then
+        local allowed = conv.isBNet or conv.isFriend
+        if not allowed and not conv.isBNet then
+            local meta = self:LookupPlayerMeta(conv.name)
+            allowed = meta and (meta.isFriend or meta.isGuild)
+        end
+        if not allowed then return end
+    end
+
+    if not self:CanInviteToGroup() then return end
+
+    self:InviteContact(conv.key)
+    self:Print(string.format(self:L("MSG_AUTO_INVITED"), conv.shortName or conv.name, matchedKw))
+end
+
+function CP:IgnoreContact(key)
+    local conv = key and ChatPulseDB.conversations[key]
+    if not conv then return end
+    if not conv.isBNet and not conv.isTest then
+        local ignFn = (C_FriendList and C_FriendList.AddIgnore) or AddIgnore
+        if ignFn then pcall(ignFn, conv.name) end
+    end
+    ChatPulseDB.conversations[key] = nil
+    if self.activeKey == key then self.activeKey = nil end
+    if self.ClosePopout then self:ClosePopout(key) end
+    if self.RefreshUI then self:RefreshUI() end
+    if self.UpdateMinimapBadge then self:UpdateMinimapBadge() end
+    if self.UpdateWidget then self:UpdateWidget() end
+end
+
+function CP:AcceptRequest(key)
+    local conv = key and ChatPulseDB.conversations[key]
+    if not conv then return end
+    conv.isRequest = false
+    if self.RefreshUI then self:RefreshUI() end
+    if self.RefreshPopouts then self:RefreshPopouts(key) end
+end
+
+function CP:TogglePin(key)
+    local conv = key and ChatPulseDB.conversations[key]
+    if not conv then return end
+    conv.pinned = not conv.pinned
+    if self.RefreshUI then self:RefreshUI() end
+end
+
+function CP:ToggleMute(key)
+    local conv = key and ChatPulseDB.conversations[key]
+    if not conv then return end
+    conv.muted = not conv.muted
+    if self.RefreshUI then self:RefreshUI() end
+    if self.UpdateMinimapBadge then self:UpdateMinimapBadge() end
+    if self.UpdateWidget then self:UpdateWidget() end
+end
+
+function CP:StripWoWFormatting(text)
+    if not text then return "" end
+    local s = tostring(text)
+    s = s:gsub("|H[^|]+|h(.-)|h", "%1")
+    s = s:gsub("|c%x%x%x%x%x%x%x%x", "")
+    s = s:gsub("|cn[^:]+:", "")
+    s = s:gsub("|r", "")
+    return s
+end
+
+function CP:FormatConversationExport(key)
+    local conv = key and ChatPulseDB.conversations[key]
+    if not conv or not conv.messages or #conv.messages == 0 then return "" end
+    local lines = {}
+    for i = 1, #conv.messages do
+        local m = conv.messages[i]
+        local ts = m.time and date("%Y-%m-%d %H:%M", m.time) or ""
+        local who = (m.dir == "out") and self:L("YOU") or (m.sender or conv.shortName or conv.name)
+        table.insert(lines, string.format("[%s] %s: %s", ts, who, self:StripWoWFormatting(m.text)))
+    end
+    return table.concat(lines, "\n")
+end
+
+function CP:ClearConversation(key)
+    local conv = key and ChatPulseDB.conversations[key]
+    if not conv then return end
+    conv.messages = {}
+    conv.unread = 0
+    if self.RefreshUI then self:RefreshUI() end
+    if self.RefreshPopouts then self:RefreshPopouts(key) end
+    if self.UpdateMinimapBadge then self:UpdateMinimapBadge() end
+    if self.UpdateWidget then self:UpdateWidget() end
+end
+
+function CP:DeleteConversation(key)
+    if not key or not ChatPulseDB.conversations[key] then return end
+    ChatPulseDB.conversations[key] = nil
+    if self.activeKey == key then
+        self.activeKey = nil
+    end
+    if self.ClosePopout then self:ClosePopout(key) end
+    if self.RefreshUI then self:RefreshUI() end
+    if self.UpdateMinimapBadge then self:UpdateMinimapBadge() end
+    if self.UpdateWidget then self:UpdateWidget() end
+end
+
+function CP:ClearAllHistory()
+    ChatPulseDB.conversations = {}
+    if self.channels then
+        for _, ch in pairs(self.channels) do
+            ch.messages = {}
+            ch.unread = 0
+        end
+    end
+    self.activeKey = nil
+    if self.CloseAllPopouts then self:CloseAllPopouts() end
+    if self.RefreshUI then self:RefreshUI() end
+    if self.UpdateMinimapBadge then self:UpdateMinimapBadge() end
+    if self.UpdateWidget then self:UpdateWidget() end
+    self:Print(self:L("MSG_HISTORY_CLEARED"))
+end
+
+function CP:GetFilteredConversations()
+    local list = {}
+    local q = string.lower(self.searchQuery or "")
+    for _, conv in pairs(ChatPulseDB.conversations or {}) do
+        conv._matchPreview = nil
+        conv._matchCount = 0
+
+        local passTab = false
+        if self.activeTab == "all" then
+            passTab = not conv.isRequest
+        elseif self.activeTab == "unread" then
+            passTab = (conv.unread or 0) > 0
+        elseif self.activeTab == "pinned" then
+            passTab = conv.pinned == true
+        elseif self.activeTab == "friends" then
+            passTab = conv.isFriend == true or conv.isBNet == true
+        elseif self.activeTab == "requests" then
+            passTab = conv.isRequest == true
+        end
+
+        if passTab and q ~= "" then
+            local nameOrNoteMatch = string.find(string.lower(conv.name or ""), q, 1, true)
+                or string.find(string.lower(conv.note or ""), q, 1, true)
+            local msgMatches = 0
+            local latestMatchText = nil
+            for i = #conv.messages, 1, -1 do
+                local plain = self:StripWoWFormatting(conv.messages[i].text or "")
+                if string.find(string.lower(plain), q, 1, true) then
+                    msgMatches = msgMatches + 1
+                    if not latestMatchText then
+                        latestMatchText = plain
+                    end
+                end
+            end
+            conv._matchCount = msgMatches
+            conv._matchPreview = latestMatchText
+            passTab = (nameOrNoteMatch or msgMatches > 0) and true or false
+        end
+
+        if passTab then
+            table.insert(list, conv)
+        end
+    end
+
+    table.sort(list, function(a, b)
+        if (a.pinned and true or false) ~= (b.pinned and true or false) then
+            return a.pinned == true
+        end
+        return (a.lastTime or 0) > (b.lastTime or 0)
+    end)
+    return list
+end
+
+function CP:HandleIncoming(dir, sender, msg, isBNet, bnetID, guid, isTest)
+    if IsSecret(sender) or IsSecret(msg) then return end
+    if not sender or sender == "" or not msg then return end
+
+    local conv = self:GetOrCreateConversation(sender, isBNet, bnetID, guid)
+    if isTest then
+        conv.isTest = true
+        conv.classFile = "MAGE"
+        conv.zone = "Stormwind City"
+        conv.level = 60
+        conv.online = true
+        conv.isRequest = false
+    end
+
+    self:AppendMessage(conv, dir, msg, dir == "out" and self:L("YOU") or conv.shortName)
+
+    if dir == "in" then
+        self.lastIncomingKey = conv.key
+        self:CheckAutoInvite(conv, msg)
+
+        local mainVisible = self.mainFrame and self.mainFrame:IsShown()
+        local popoutVisible = self.IsPopoutOpenFor and self:IsPopoutOpenFor(conv.key)
+        local isViewingThis = (mainVisible and (self.activeChannel == "whisper") and (self.activeKey == conv.key)) or popoutVisible
+
+        if not isViewingThis then
+            conv.unread = (conv.unread or 0) + 1
+        end
+
+        if not conv.muted then
+            if self.inCombat then
+                self.combatQueuedCount = self.combatQueuedCount + 1
+                self.combatQueuedSenders[conv.key] = true
+                if ChatPulseDB.autoBusy and not self.combatAutoReplied[conv.key] and not conv.isTest then
+                    self.combatAutoReplied[conv.key] = true
+                    local busyText = (ChatPulseDB.autoBusyMsg and ChatPulseDB.autoBusyMsg ~= "")
+                        and ChatPulseDB.autoBusyMsg
+                        or self:GetOutboundTemplate("AUTO_BUSY_DEFAULT")
+                    self:SendMessageTo(conv.key, busyText)
+                end
+            else
+                self:PlayNotifySound()
+                if ChatPulseDB.autoOpen and not mainVisible and not popoutVisible then
+                    self:MarkRead(conv.key)
+                    self:OpenConversationPreferred(conv.key, false) -- never steal focus on incoming
+                elseif ChatPulseDB.showToast ~= false and not isViewingThis and self.ShowToast then
+                    self:ShowToast(conv, msg)
+                end
+            end
+        end
+    else
+        conv.isRequest = false
+    end
+
+    if self.RefreshUI then self:RefreshUI() end
+    if self.RefreshPopouts then self:RefreshPopouts(conv.key) end
+    if self.UpdateMinimapBadge then self:UpdateMinimapBadge() end
+    if self.UpdateWidget then self:UpdateWidget() end
+end
+
+function CP:SimulateTestWhisper()
+    local samples = {
+        "Hey! Are you free for a quick dungeon run? [Hearthstone]",
+        "Selam! ChatPulse pop-up bildirimi test mesajı. https://discord.gg/chatpulse",
+        "Can you craft or trade in Stormwind? Check wowhead.com/classic",
+    }
+    local text = samples[math.random(1, #samples)]
+    self:HandleIncoming("in", "PulseBot", text, false, nil, nil, true)
+end
+
+-- Event Handler
+local eventFrame = CreateFrame("Frame")
+eventFrame:RegisterEvent("ADDON_LOADED")
+eventFrame:RegisterEvent("CHAT_MSG_WHISPER")
+eventFrame:RegisterEvent("CHAT_MSG_WHISPER_INFORM")
+eventFrame:RegisterEvent("CHAT_MSG_BN_WHISPER")
+eventFrame:RegisterEvent("CHAT_MSG_BN_WHISPER_INFORM")
+eventFrame:RegisterEvent("CHAT_MSG_GUILD")
+eventFrame:RegisterEvent("CHAT_MSG_PARTY")
+eventFrame:RegisterEvent("CHAT_MSG_PARTY_LEADER")
+eventFrame:RegisterEvent("CHAT_MSG_RAID")
+eventFrame:RegisterEvent("CHAT_MSG_RAID_LEADER")
+eventFrame:RegisterEvent("CHAT_MSG_RAID_WARNING")
+pcall(eventFrame.RegisterEvent, eventFrame, "CHAT_MSG_INSTANCE_CHAT")
+pcall(eventFrame.RegisterEvent, eventFrame, "CHAT_MSG_INSTANCE_CHAT_LEADER")
+pcall(eventFrame.RegisterEvent, eventFrame, "GROUP_ROSTER_UPDATE")
+pcall(eventFrame.RegisterEvent, eventFrame, "PLAYER_GUILD_UPDATE")
+pcall(eventFrame.RegisterEvent, eventFrame, "WHO_LIST_UPDATE")
+eventFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
+eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
+
+eventFrame:SetScript("OnEvent", function(_, event, ...)
+    if event == "ADDON_LOADED" then
+        local loadedName = ...
+        if loadedName ~= addonName then return end
+
+        ChatPulseDB = ChatPulseDB or {}
+        for k, v in pairs(DEFAULTS) do
+            if ChatPulseDB[k] == nil then
+                if type(v) == "table" then
+                    ChatPulseDB[k] = {}
+                else
+                    ChatPulseDB[k] = v
+                end
+            end
+        end
+        if not ChatPulseDB.language then
+            ChatPulseDB.language = CP:DetectDefaultLanguage()
+        end
+        if not ChatPulseDB.conversations then
+            ChatPulseDB.conversations = {}
+        end
+        if not ChatPulseDB.channels then
+            ChatPulseDB.channels = {}
+        end
+        for _, cid in ipairs({ "guild", "party", "raid" }) do
+            local ch = ChatPulseDB.channels[cid]
+            if not ch then
+                ChatPulseDB.channels[cid] = { id = cid, messages = {}, unread = 0, draft = "" }
+            else
+                ch.id = cid
+                if not ch.messages then ch.messages = {} end
+                if ch.unread == nil then ch.unread = 0 end
+                if ch.draft == nil then ch.draft = "" end
+            end
+        end
+        CP.channels = ChatPulseDB.channels
+
+        if CP.PruneOldConversations then CP:PruneOldConversations(true) end
+        if CP.InitUI then CP:InitUI() end
+        if CP.InitToast then CP:InitToast() end
+        if CP.InitWidget then CP:InitWidget() end
+        if CP.InitSettings then CP:InitSettings() end
+        if CP.InitMinimap then CP:InitMinimap() end
+        if CP.ApplyLanguage then CP:ApplyLanguage() end
+        if CP.ApplyTheme then CP:ApplyTheme() end
+        if CP.UpdateMinimapBadge then CP:UpdateMinimapBadge() end
+        if CP.UpdateWidget then CP:UpdateWidget() end
+
+        -- Hook Blizzard's R / Shift+R Reply key to open ChatPulse's compact mini-window directly
+        if hooksecurefunc and not CP._replyHooked then
+            CP._replyHooked = true
+            if ChatFrame_ReplyTell then
+                hooksecurefunc("ChatFrame_ReplyTell", function(chatFrame)
+                    CP:HandleReplyKeyHook(chatFrame)
+                end)
+            end
+            if ChatFrame_ReplyTell2 then
+                hooksecurefunc("ChatFrame_ReplyTell2", function(chatFrame)
+                    CP:HandleReplyKeyHook(chatFrame)
+                end)
+            end
+            if ChatFrameUtil and ChatFrameUtil.ReplyTell then
+                hooksecurefunc(ChatFrameUtil, "ReplyTell", function(chatFrame)
+                    CP:HandleReplyKeyHook(chatFrame)
+                end)
+            end
+            if ChatFrameUtil and ChatFrameUtil.ReplyTell2 then
+                hooksecurefunc(ChatFrameUtil, "ReplyTell2", function(chatFrame)
+                    CP:HandleReplyKeyHook(chatFrame)
+                end)
+            end
+        end
+
+    elseif event == "CHAT_MSG_WHISPER" then
+        local msg, sender, _, _, _, _, _, _, _, _, _, guid = ...
+        CP:HandleIncoming("in", sender, msg, false, nil, guid, false)
+
+    elseif event == "CHAT_MSG_WHISPER_INFORM" then
+        local msg, target, _, _, _, _, _, _, _, _, _, guid = ...
+        CP:HandleIncoming("out", target, msg, false, nil, guid, false)
+
+    elseif event == "CHAT_MSG_BN_WHISPER" then
+        local msg, sender, _, _, _, _, _, _, _, _, _, _, bnetID = ...
+        CP:HandleIncoming("in", sender, msg, true, bnetID, nil, false)
+
+    elseif event == "CHAT_MSG_BN_WHISPER_INFORM" then
+        local msg, target, _, _, _, _, _, _, _, _, _, _, bnetID = ...
+        CP:HandleIncoming("out", target, msg, true, bnetID, nil, false)
+
+    elseif event == "CHAT_MSG_GUILD" then
+        local msg, sender, _, _, _, _, _, _, _, _, _, guid = ...
+        CP:HandleChannelMessage("guild", sender, msg, guid, nil)
+
+    elseif event == "CHAT_MSG_PARTY" then
+        local msg, sender, _, _, _, _, _, _, _, _, _, guid = ...
+        CP:HandleChannelMessage("party", sender, msg, guid, nil)
+
+    elseif event == "CHAT_MSG_PARTY_LEADER" then
+        local msg, sender, _, _, _, _, _, _, _, _, _, guid = ...
+        CP:HandleChannelMessage("party", sender, msg, guid, "L")
+
+    elseif event == "CHAT_MSG_RAID" then
+        local msg, sender, _, _, _, _, _, _, _, _, _, guid = ...
+        CP:HandleChannelMessage("raid", sender, msg, guid, nil)
+
+    elseif event == "CHAT_MSG_RAID_LEADER" then
+        local msg, sender, _, _, _, _, _, _, _, _, _, guid = ...
+        CP:HandleChannelMessage("raid", sender, msg, guid, "L")
+
+    elseif event == "CHAT_MSG_RAID_WARNING" then
+        local msg, sender, _, _, _, _, _, _, _, _, _, guid = ...
+        CP:HandleChannelMessage("raid", sender, msg, guid, "RW")
+
+    elseif event == "CHAT_MSG_INSTANCE_CHAT" or event == "CHAT_MSG_INSTANCE_CHAT_LEADER" then
+        local msg, sender, _, _, _, _, _, _, _, _, _, guid = ...
+        local targetChan = (IsInRaid and IsInRaid()) and "raid" or "party"
+        local tag = (event == "CHAT_MSG_INSTANCE_CHAT_LEADER") and "L" or nil
+        CP:HandleChannelMessage(targetChan, sender, msg, guid, tag)
+
+    elseif event == "GROUP_ROSTER_UPDATE" or event == "PLAYER_GUILD_UPDATE" then
+        if CP.mainFrame and CP.mainFrame:IsShown() and CP.activeChannel ~= "whisper" and CP.RefreshUI then
+            CP:RefreshUI()
+        end
+
+    elseif event == "WHO_LIST_UPDATE" then
+        CP:HandleWhoListUpdate()
+
+    elseif event == "PLAYER_REGEN_DISABLED" then
+        CP.inCombat = true
+        CP.combatQueuedCount = 0
+        CP.combatQueuedSenders = {}
+        CP.combatAutoReplied = {}
+        if ChatPulseDB and ChatPulseDB.combatHide then
+            if CP.mainFrame and CP.mainFrame:IsShown() then
+                CP.wasOpenBeforeCombat = true
+                CP.mainFrame:Hide()
+            else
+                CP.wasOpenBeforeCombat = false
+            end
+            if CP.HidePopoutsForCombat then CP:HidePopoutsForCombat() end
+        else
+            CP.wasOpenBeforeCombat = false
+        end
+
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        CP.inCombat = false
+        if CP.wasOpenBeforeCombat and CP.mainFrame then
+            CP.wasOpenBeforeCombat = false
+            CP.mainFrame:Show()
+        end
+        if CP.RestorePopoutsAfterCombat then CP:RestorePopoutsAfterCombat() end
+        if CP.RefreshSecureButtons then CP:RefreshSecureButtons() end
+        if CP.combatQueuedCount > 0 then
+            local count = CP.combatQueuedCount
+            local senderCount = 0
+            local onlyKey = nil
+            for k in pairs(CP.combatQueuedSenders or {}) do
+                senderCount = senderCount + 1
+                onlyKey = k
+            end
+            CP.combatQueuedCount = 0
+            CP.combatQueuedSenders = {}
+            CP:PlayNotifySound()
+
+            local singleKey = (senderCount == 1) and onlyKey or nil
+            if ChatPulseDB and ChatPulseDB.autoOpen then
+                if singleKey then
+                    CP:MarkRead(singleKey)
+                    CP:OpenConversationPreferred(singleKey, false)
+                else
+                    CP.activeChannel = "whisper"
+                    CP.activeTab = "unread"
+                    if CP.ShowMainWindow then CP:ShowMainWindow(false) end
+                end
+            elseif ChatPulseDB and ChatPulseDB.showToast ~= false and CP.ShowCombatSummaryToast then
+                CP:ShowCombatSummaryToast(count, singleKey)
+            end
+        end
+    end
+end)
+
+-- Slash Commands
+SLASH_CHATPULSE1 = "/chatpulse"
+SLASH_CHATPULSE2 = "/cp"
+SlashCmdList["CHATPULSE"] = function(input)
+    local cmd, arg = strsplit(" ", tostring(input or ""), 2)
+    cmd = string.lower(cmd or "")
+    arg = arg and arg:gsub("^%s+", ""):gsub("%s+$", "") or ""
+
+    if cmd == "" then
+        if CP.ToggleMainWindow then CP:ToggleMainWindow() end
+    elseif cmd == "config" or cmd == "opt" or cmd == "options" or cmd == "settings" then
+        if CP.ToggleSettings then CP:ToggleSettings() end
+    elseif cmd == "test" then
+        CP:SimulateTestWhisper()
+    elseif cmd == "theme" and arg ~= "" then
+        local key = string.lower(arg)
+        if CP.THEMES[key] then
+            CP:SetTheme(key)
+        else
+            CP:Print("Themes: " .. table.concat(CP.THEME_ORDER, ", "))
+        end
+    elseif cmd == "lang" and arg ~= "" then
+        CP:SetLanguage(arg)
+    else
+        CP:Print(CP:L("HELP_HEADER"))
+        CP:Print(CP:L("HELP_OPEN"))
+        CP:Print(CP:L("HELP_CONFIG"))
+        CP:Print(CP:L("HELP_TEST"))
+        CP:Print(CP:L("HELP_THEME"))
+    end
+end
