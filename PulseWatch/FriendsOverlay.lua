@@ -17,6 +17,7 @@ local STAR_ICON = "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_1:11:11|t "
 
 local FO_DEFAULTS = {
     watchlistOnly = false,
+    alwaysShowWatchlist = false,
     showGameFriends = true,
     showOffline = false,
     classIcon = true,
@@ -1574,7 +1575,8 @@ local function RenderOverlay()
     wipe(visibleEntries)
     for _, e in ipairs(entries) do
         local wanted = IsEntryWanted(db, e)
-        if wanted and (e.unread > 0 or e.online or db.showOffline) then
+        local isWatched = (db.watchlist[e.key] == true)
+        if wanted and (e.unread > 0 or e.online or db.showOffline or (db.alwaysShowWatchlist and isWatched)) then
             visibleEntries[#visibleEntries + 1] = e
         end
     end
@@ -1840,8 +1842,9 @@ local function BuildContextMenu()
     mn.toggles = {}
     local toggleDefs = {
         { header = "VIEW" },
-        { label = "Watchlist Only",   get = function(d) return d.watchlistOnly end,   set = function(d, v) d.watchlistOnly = v; CP:RefreshFriendsOverlay() end },
-        { label = "Show Offline",     get = function(d) return d.showOffline end,     set = function(d, v) d.showOffline = v; CP:RefreshFriendsOverlay() end },
+        { label = "Watchlist Only",        get = function(d) return d.watchlistOnly end,       set = function(d, v) d.watchlistOnly = v; CP:RefreshFriendsOverlay() end },
+        { label = "Always Show Watchlist", get = function(d) return d.alwaysShowWatchlist end, set = function(d, v) d.alwaysShowWatchlist = v; CP:RefreshFriendsOverlay() end },
+        { label = "Show Offline",          get = function(d) return d.showOffline end,         set = function(d, v) d.showOffline = v; CP:RefreshFriendsOverlay() end },
         { label = "In-Game Friends",  get = function(d) return d.showGameFriends end, set = function(d, v) d.showGameFriends = v; CP:RefreshFriendsOverlay() end },
         { label = "Transparent Mode", get = function(d) return d.transparent end,     set = function(d, v) d.transparent = v; CP:ApplyFriendsOverlayTheme() end },
         { label = "Online Sound",     get = function(d) return d.onlineSound end,     set = function(d, v) d.onlineSound = v end },
