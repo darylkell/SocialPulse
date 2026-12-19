@@ -17,7 +17,28 @@ end
 local function FillMinimapTooltip(tip)
     if not tip then return end
     tip:AddLine("|cff38BDF8SocialPulse|r v" .. CP.Version)
-    tip:AddDoubleLine(CP:L("UNREAD_COUNT") .. ":", tostring(CP:GetTotalUnread()))
+    tip:AddDoubleLine(CP:L("UNREAD_COUNT") .. ":", tostring(CP:GetTotalUnread()), 0.82, 0.86, 0.94, 1, 1, 1)
+    if CP.GetOnlineBreakdown then
+        local st = CP:GetOnlineBreakdown()
+        tip:AddDoubleLine("Online:", tostring(st.total), 0.82, 0.86, 0.94, 0.22, 0.90, 0.48)
+        if st.total > 0 then
+            if st.wow > 0 then
+                tip:AddDoubleLine("  WoW", tostring(st.wow), 0.65, 0.72, 0.82, 0.95, 0.96, 0.98)
+            end
+            if st.otherWow > 0 then
+                tip:AddDoubleLine("  WoW (Other)", tostring(st.otherWow), 0.65, 0.72, 0.82, 0.45, 0.78, 1.0)
+            end
+            local gameNames = {}
+            for gName in pairs(st.games) do gameNames[#gameNames + 1] = gName end
+            table.sort(gameNames)
+            for _, gName in ipairs(gameNames) do
+                tip:AddDoubleLine("  " .. gName, tostring(st.games[gName]), 0.65, 0.72, 0.82, 0.49, 0.83, 0.99)
+            end
+            if st.bnet > 0 then
+                tip:AddDoubleLine("  Battle.net", tostring(st.bnet), 0.65, 0.72, 0.82, 0.56, 0.66, 0.78)
+            end
+        end
+    end
     tip:AddLine(" ")
     tip:AddLine("|cff00FF00" .. CP:L("LEFT_CLICK") .. ":|r " .. CP:L("TIP_OPEN"))
     tip:AddLine("|cffFFAA00" .. CP:L("RIGHT_CLICK") .. ":|r " .. CP:L("TIP_SETTINGS"))

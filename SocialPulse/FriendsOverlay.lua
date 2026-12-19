@@ -952,6 +952,27 @@ function CP:PlayVIPAlertSound(inCombat)
     return true
 end
 
+function CP:GetOnlineBreakdown()
+    local stats = { total = 0, wow = 0, otherWow = 0, bnet = 0, games = {} }
+    for _, e in ipairs(entries) do
+        if e.online then
+            stats.total = stats.total + 1
+            if e.inGame then
+                if e.wowFlavor then
+                    stats.otherWow = stats.otherWow + 1
+                else
+                    stats.wow = stats.wow + 1
+                end
+            elseif e.isOtherGame and e.gameName then
+                stats.games[e.gameName] = (stats.games[e.gameName] or 0) + 1
+            else
+                stats.bnet = stats.bnet + 1
+            end
+        end
+    end
+    return stats
+end
+
 function CP:GetConversationOfflineDuration(conv)
     if not conv or conv.online ~= false then return nil end
     local db = GetDB()
