@@ -1,10 +1,10 @@
 ## Interface: 16001, 11508, 11509, 110100, 120100, 120105, 120107
-## Title: |cff38BDF8ChatPulse|r - Popup Chat & Whisper Messenger
+## Title: |cff38BDF8PulseWatch|r - Popup Chat & Friends Watchlist
 ## Notes: Modern popup chat & whisper messenger with compact boxless feed, default pop-out mini-windows, R-key reply, zero focus-steal mini-toasts, smart folders, persistent history, auto-split, clickable URLs, 6 themes, and 20 languages.
 ## Author: hknylmz
 ## Version: 1.1.0
-## SavedVariables: ChatPulseDB
-## IconTexture: Interface\AddOns\ChatPulse\Textures\icon_chatpulse.tga
+## SavedVariables: PulseWatchDB
+## IconTexture: Interface\AddOns\PulseWatch\Textures\icon_chatpulse.tga
 ## Category: Chat
 ## X-Category: Chat & Communication
 ## X-License: MIT

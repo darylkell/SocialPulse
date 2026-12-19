@@ -1,6 +1,6 @@
 local _, CP = ...
 
--- Zero Focus-Steal Mini-Toast Popup with Inline Quick Reply for ChatPulse
+-- Zero Focus-Steal Mini-Toast Popup with Inline Quick Reply for PulseWatch
 
 local toastFrame
 local accentBar, senderText, msgText, openBtn, closeBtn
@@ -52,7 +52,7 @@ end
 
 function CP:ShowCombatSummaryToast(count, singleKey)
     if not toastFrame then return end
-    local conv = singleKey and ChatPulseDB and ChatPulseDB.conversations and ChatPulseDB.conversations[singleKey]
+    local conv = singleKey and PulseWatchDB and PulseWatchDB.conversations and PulseWatchDB.conversations[singleKey]
     if conv then
         activeToastKey = singleKey
         local hex = self:GetClassHex(conv.classFile)
@@ -83,13 +83,13 @@ function CP:HideToast()
 end
 
 function CP:InitToast()
-    local f = CreateFrame("Frame", "ChatPulseToastFrame", UIParent, "BackdropTemplate")
+    local f = CreateFrame("Frame", "PulseWatchToastFrame", UIParent, "BackdropTemplate")
     f:SetSize(304, 92)
-    if ChatPulseDB.toastPos then
-        local p = ChatPulseDB.toastPos
-        f:SetPoint(p.point or "TOPRIGHT", UIParent, p.relPoint or "TOPRIGHT", p.x or -24, p.y or -120)
+    if PulseWatchDB.toastPos then
+        local p = PulseWatchDB.toastPos
+        f:SetPoint(p.point or "TOPRIGHT", UIParent, p.relPoint or "TOPRIGHT", p.x or -24, p.y or -224)
     else
-        f:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -24, -120)
+        f:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -24, -224)
     end
     f:SetFrameStrata("HIGH")
     f:SetClampedToScreen(true)
@@ -100,7 +100,7 @@ function CP:InitToast()
     f:SetScript("OnDragStop", function(selfFrame)
         selfFrame:StopMovingOrSizing()
         local point, _, relPoint, x, y = selfFrame:GetPoint()
-        ChatPulseDB.toastPos = { point = point, relPoint = relPoint, x = x, y = y }
+        PulseWatchDB.toastPos = { point = point, relPoint = relPoint, x = x, y = y }
     end)
     f:Hide()
     toastFrame = f
@@ -170,7 +170,7 @@ function CP:InitToast()
     end)
 
     -- Inline Quick Reply EditBox (never auto-focuses!)
-    replyBox = CreateFrame("EditBox", "ChatPulseToastReplyBox", f, "BackdropTemplate")
+    replyBox = CreateFrame("EditBox", "PulseWatchToastReplyBox", f, "BackdropTemplate")
     replyBox:SetSize(284, 22)
     replyBox:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 12, 8)
     self:RegisterThemedInput(replyBox)

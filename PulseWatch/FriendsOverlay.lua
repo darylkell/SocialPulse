@@ -1,8 +1,8 @@
 local _, CP = ...
 
--- Always-On Friends Watchlist Overlay for ChatPulse
+-- Always-On Friends Watchlist Overlay for PulseWatch
 -- Tracks Battle.net friends (plus in-game / manually added characters), shows active character & zone,
--- highlights unread messages in red, opens ChatPulse conversations on left-click, and lets you
+-- highlights unread messages in red, opens PulseWatch conversations on left-click, and lets you
 -- acknowledge/clear unread messages in one click without starting a reply.
 
 local WIDTH = 264
@@ -46,11 +46,11 @@ local hoverElapsed = 0
 local pulseElapsed = 0
 
 local function GetDB()
-    if not ChatPulseDB then return nil end
-    if type(ChatPulseDB.friendsOverlay) ~= "table" then
-        ChatPulseDB.friendsOverlay = {}
+    if not PulseWatchDB then return nil end
+    if type(PulseWatchDB.friendsOverlay) ~= "table" then
+        PulseWatchDB.friendsOverlay = {}
     end
-    local db = ChatPulseDB.friendsOverlay
+    local db = PulseWatchDB.friendsOverlay
     for k, v in pairs(FO_DEFAULTS) do
         if db[k] == nil then
             db[k] = type(v) == "table" and {} or v
@@ -116,10 +116,10 @@ local function IsWowGame(g)
         and Plain(g.clientProgram) == (BNET_CLIENT_WOW or "WoW")
 end
 
--- Gather all ChatPulse conversations that belong to a friend row (B.net + linked characters)
+-- Gather all PulseWatch conversations that belong to a friend row (B.net + linked characters)
 local function GetMatchingConversations(e)
     local matched = {}
-    if not e or not ChatPulseDB or not ChatPulseDB.conversations then return matched end
+    if not e or not PulseWatchDB or not PulseWatchDB.conversations then return matched end
 
     local db = GetDB()
     local charSet = {}
@@ -142,7 +142,7 @@ local function GetMatchingConversations(e)
     local tagLow = e.tag and string.lower(e.tag) or nil
     local seenConv = {}
 
-    for _, conv in pairs(ChatPulseDB.conversations) do
+    for _, conv in pairs(PulseWatchDB.conversations) do
         if conv and not seenConv[conv.key] then
             local hit = false
             if e.isBNet and conv.isBNet then
@@ -515,7 +515,7 @@ local function ScanFriends()
             if wanted then
                 onlineCount = onlineCount + 1
                 if readyForOnlineAlerts and db.onlineSound and not wasOnline[e.key] then
-                    CP:Print("|cff38BDF8ChatPulse:|r " .. e.name .. " is now online.")
+                    CP:Print("|cff38BDF8PulseWatch:|r " .. e.name .. " is now online.")
                     if PlaySound then
                         pcall(PlaySound, (SOUNDKIT and SOUNDKIT.UI_BNET_TOAST) or 18019, "Master")
                     end
@@ -615,7 +615,7 @@ local function ShowRowTooltip(btn)
     end
 
     GameTooltip:AddLine(" ")
-    GameTooltip:AddLine("Left-click: Open ChatPulse chat", 0.45, 0.85, 1)
+    GameTooltip:AddLine("Left-click: Open PulseWatch chat", 0.45, 0.85, 1)
     if e.unread > 0 then
         GameTooltip:AddLine("Right-click or [OK]: Mark read (no reply)", 0.35, 0.95, 0.55)
     end
@@ -921,7 +921,7 @@ end
 
 local function BuildPicker()
     if pk.frame then return end
-    local f = CreateFrame("Frame", "ChatPulseFriendsPicker", UIParent, "BackdropTemplate")
+    local f = CreateFrame("Frame", "PulseWatchFriendsPicker", UIParent, "BackdropTemplate")
     f:SetSize(336, 412)
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
     f:SetFrameStrata("DIALOG")
@@ -933,7 +933,7 @@ local function BuildPicker()
     f:SetScript("OnDragStart", f.StartMoving)
     f:SetScript("OnDragStop", f.StopMovingOrSizing)
     f:Hide()
-    table.insert(UISpecialFrames, "ChatPulseFriendsPicker")
+    table.insert(UISpecialFrames, "PulseWatchFriendsPicker")
     pk.frame = f
     pk.offset = 0
     pk.rows = {}
@@ -1120,7 +1120,7 @@ end
 
 function CP:UpdateFriendsOverlayVisibility()
     if not fo.frame then return end
-    local show = (ChatPulseDB == nil) or (ChatPulseDB.showFriendsOverlay ~= false)
+    local show = (PulseWatchDB == nil) or (PulseWatchDB.showFriendsOverlay ~= false)
     fo.frame:SetShown(show)
     if show then
         self:RefreshFriendsOverlay()
@@ -1128,8 +1128,8 @@ function CP:UpdateFriendsOverlayVisibility()
 end
 
 function CP:ToggleFriendsOverlay()
-    if not ChatPulseDB then return end
-    ChatPulseDB.showFriendsOverlay = not (ChatPulseDB.showFriendsOverlay ~= false)
+    if not PulseWatchDB then return end
+    PulseWatchDB.showFriendsOverlay = not (PulseWatchDB.showFriendsOverlay ~= false)
     self:UpdateFriendsOverlayVisibility()
     if self.RefreshSettingsUI then self:RefreshSettingsUI() end
 end
@@ -1139,7 +1139,7 @@ function CP:ApplyFriendsOverlayTheme()
     local t = self:GetTheme()
     local db = GetDB()
     self:ApplyFrameTheme(fo.frame, false)
-    fo.frame:SetScale((ChatPulseDB and ChatPulseDB.scale) or 1.0)
+    fo.frame:SetScale((PulseWatchDB and PulseWatchDB.scale) or 1.0)
     if fo.divider then
         fo.divider:SetVertexColor(t.accent[1], t.accent[2], t.accent[3], t.borderless and 0.12 or 0.42)
     end
@@ -1184,7 +1184,7 @@ function CP:InitFriendsOverlay()
     if fo.frame then return end
     local db = GetDB()
 
-    local f = CreateFrame("Frame", "ChatPulseFriendsOverlay", UIParent, "BackdropTemplate")
+    local f = CreateFrame("Frame", "PulseWatchFriendsOverlay", UIParent, "BackdropTemplate")
     f:SetSize(WIDTH, HEADER_H + ROW_H + 10)
     f:SetFrameStrata("MEDIUM")
     f:SetClampedToScreen(true)

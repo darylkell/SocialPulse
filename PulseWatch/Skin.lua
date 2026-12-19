@@ -1,9 +1,9 @@
 local _, CP = ...
 
--- 2027 Textured Rounded 9-Slice Skin Engine for ChatPulse
+-- 2027 Textured Rounded 9-Slice Skin Engine for PulseWatch
 -- Supports independent fill + crisp 1px luminous glass borders, true full-capsule pills, and circular class avatars.
 
-local TEX_DIR = "Interface\\AddOns\\ChatPulse\\Textures\\"
+local TEX_DIR = "Interface\\AddOns\\PulseWatch\\Textures\\"
 
 CP.TEX = {
     PANEL_OBSIDIAN    = TEX_DIR .. "panel_obsidian.tga",
@@ -93,7 +93,7 @@ function CP:ApplyPanelSkin(frame, isSub)
     if frame.SetBackdrop then frame:SetBackdrop(nil) end
 
     local t = self:GetTheme()
-    local alpha = (ChatPulseDB and ChatPulseDB.alpha) or 0.70
+    local alpha = (PulseWatchDB and PulseWatchDB.alpha) or 0.70
     local panelAlpha = isSub and math.min(0.96, alpha + 0.14) or alpha
 
     if not frame._cpPanelBg then
