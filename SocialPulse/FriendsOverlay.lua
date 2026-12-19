@@ -1,8 +1,8 @@
 local _, CP = ...
 
--- Always-On Friends Watchlist Overlay for PulseWatch
+-- Always-On Friends Watchlist Overlay for SocialPulse
 -- Tracks Battle.net friends (plus in-game / manually added characters), shows active character & zone,
--- highlights unread messages in red, opens PulseWatch conversations on left-click, and lets you
+-- highlights unread messages in red, opens SocialPulse conversations on left-click, and lets you
 -- acknowledge/clear unread messages in one click without starting a reply.
 
 local WIDTH = 264
@@ -75,11 +75,11 @@ local hoverElapsed = 0
 local pulseElapsed = 0
 
 local function GetDB()
-    if not PulseWatchDB then return nil end
-    if type(PulseWatchDB.friendsOverlay) ~= "table" then
-        PulseWatchDB.friendsOverlay = {}
+    if not SocialPulseDB then return nil end
+    if type(SocialPulseDB.friendsOverlay) ~= "table" then
+        SocialPulseDB.friendsOverlay = {}
     end
-    local db = PulseWatchDB.friendsOverlay
+    local db = SocialPulseDB.friendsOverlay
     for k, v in pairs(FO_DEFAULTS) do
         if db[k] == nil then
             db[k] = type(v) == "table" and {} or v
@@ -307,10 +307,10 @@ local function ApplyClientIcon(tex, clientProgram, row, entry)
     return false
 end
 
--- Gather all PulseWatch conversations that belong to a friend row (B.net + linked characters)
+-- Gather all SocialPulse conversations that belong to a friend row (B.net + linked characters)
 local function GetMatchingConversations(e)
     local matched = {}
-    if not e or not PulseWatchDB or not PulseWatchDB.conversations then return matched end
+    if not e or not SocialPulseDB or not SocialPulseDB.conversations then return matched end
 
     local db = GetDB()
     local charSet = {}
@@ -334,7 +334,7 @@ local function GetMatchingConversations(e)
     local tagShortLow = e.tagShort and string.lower(e.tagShort) or nil
     local seenConv = {}
 
-    for _, conv in pairs(PulseWatchDB.conversations) do
+    for _, conv in pairs(SocialPulseDB.conversations) do
         if conv and not seenConv[conv.key] then
             local hit = false
             if e.isBNet and conv.isBNet then
@@ -731,7 +731,7 @@ local function ScanFriends()
         end
     end
 
-    -- Compute unread counts, sync live status to PulseWatch conversations, track durations, and sort
+    -- Compute unread counts, sync live status to SocialPulse conversations, track durations, and sort
     onlineCount = 0
     totalUnread = 0
     local now = time()
@@ -774,7 +774,7 @@ local function ScanFriends()
             end
         end
 
-        -- Keep PulseWatch main window & pop-outs live-synced with friend status/zone/character
+        -- Keep SocialPulse main window & pop-outs live-synced with friend status/zone/character
         for _, conv in ipairs(GetMatchingConversations(e)) do
             if SyncConversationFromEntry(conv, e) then
                 anyConvChanged = true
@@ -791,7 +791,7 @@ local function ScanFriends()
             if wanted then
                 onlineCount = onlineCount + 1
                 if readyForOnlineAlerts and db.onlineSound and not wasOnline[e.key] then
-                    CP:Print("|cff38BDF8PulseWatch:|r " .. e.name .. " is now online.")
+                    CP:Print("|cff38BDF8SocialPulse:|r " .. e.name .. " is now online.")
                     if PlaySound then
                         pcall(PlaySound, (SOUNDKIT and SOUNDKIT.UI_BNET_TOAST) or 18019, "Master")
                     end
@@ -1029,7 +1029,7 @@ end
 
 local function BuildBNetCharsPopup()
     if bc.frame then return end
-    local f = CreateFrame("Frame", "PulseWatchBNetCharsFrame", UIParent, "BackdropTemplate")
+    local f = CreateFrame("Frame", "SocialPulseBNetCharsFrame", UIParent, "BackdropTemplate")
     f:SetSize(410, 294)
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
     f:SetFrameStrata("DIALOG")
@@ -1041,7 +1041,7 @@ local function BuildBNetCharsPopup()
     f:SetScript("OnDragStart", f.StartMoving)
     f:SetScript("OnDragStop", f.StopMovingOrSizing)
     f:Hide()
-    table.insert(UISpecialFrames, "PulseWatchBNetCharsFrame")
+    table.insert(UISpecialFrames, "SocialPulseBNetCharsFrame")
     CP:RegisterFontRoot(f)
     bc.frame = f
     bc.rows = {}
@@ -1118,7 +1118,7 @@ local function BuildBNetCharsPopup()
         row.delBtn = CP:CreateModernBtn(row, 18, 16, "X", function()
             if not (row.ck and bc.bnetKey) then return end
             if StaticPopupDialogs and StaticPopup_Show then
-                StaticPopupDialogs["PULSEWATCH_DELETE_BNET_CHAR"] = StaticPopupDialogs["PULSEWATCH_DELETE_BNET_CHAR"] or {
+                StaticPopupDialogs["SOCIALPULSE_DELETE_BNET_CHAR"] = StaticPopupDialogs["SOCIALPULSE_DELETE_BNET_CHAR"] or {
                     text = "Remove \"%s\" from known characters?",
                     button1 = OKAY or "OK",
                     button2 = CANCEL or "Cancel",
@@ -1138,7 +1138,7 @@ local function BuildBNetCharsPopup()
                         RenderBNetCharsPopup()
                     end,
                 }
-                StaticPopup_Show("PULSEWATCH_DELETE_BNET_CHAR", row.charName or row.ck:sub(3), nil, {
+                StaticPopup_Show("SOCIALPULSE_DELETE_BNET_CHAR", row.charName or row.ck:sub(3), nil, {
                     bnetKey = bc.bnetKey,
                     ck = row.ck,
                 })
@@ -1460,7 +1460,7 @@ local function ShowRowTooltip(btn)
     end
 
     GameTooltip:AddLine(" ")
-    GameTooltip:AddLine("Left-click: Open PulseWatch chat", 0.45, 0.85, 1)
+    GameTooltip:AddLine("Left-click: Open SocialPulse chat", 0.45, 0.85, 1)
     if e.unread > 0 then
         GameTooltip:AddLine("Right-click or [OK]: Mark read (no reply)", 0.35, 0.95, 0.55)
     else
@@ -1931,7 +1931,7 @@ local function BuildContextMenu()
     catcher:Hide()
     mn.catcher = catcher
 
-    local m = CreateFrame("Frame", "PulseWatchFriendsMenu", UIParent, "BackdropTemplate")
+    local m = CreateFrame("Frame", "SocialPulseFriendsMenu", UIParent, "BackdropTemplate")
     m:SetSize(184, 224)
     m:SetFrameStrata("FULLSCREEN_DIALOG")
     m:SetClampedToScreen(true)
@@ -1940,7 +1940,7 @@ local function BuildContextMenu()
         if mn.catcher then mn.catcher:Hide() end
     end)
     m:Hide()
-    table.insert(UISpecialFrames, "PulseWatchFriendsMenu")
+    table.insert(UISpecialFrames, "SocialPulseFriendsMenu")
     CP:RegisterFontRoot(m)
     mn.frame = m
 
@@ -2115,7 +2115,7 @@ local function BuildRowMenu()
     catcher:Hide()
     rm.catcher = catcher
 
-    local m = CreateFrame("Frame", "PulseWatchFriendRowMenu", UIParent, "BackdropTemplate")
+    local m = CreateFrame("Frame", "SocialPulseFriendRowMenu", UIParent, "BackdropTemplate")
     m:SetSize(164, 114)
     m:SetFrameStrata("FULLSCREEN_DIALOG")
     m:SetClampedToScreen(true)
@@ -2124,7 +2124,7 @@ local function BuildRowMenu()
         if rm.catcher then rm.catcher:Hide() end
     end)
     m:Hide()
-    table.insert(UISpecialFrames, "PulseWatchFriendRowMenu")
+    table.insert(UISpecialFrames, "SocialPulseFriendRowMenu")
     CP:RegisterFontRoot(m)
     rm.frame = m
 
@@ -2316,7 +2316,7 @@ end
 
 local function BuildPicker()
     if pk.frame then return end
-    local f = CreateFrame("Frame", "PulseWatchFriendsPicker", UIParent, "BackdropTemplate")
+    local f = CreateFrame("Frame", "SocialPulseFriendsPicker", UIParent, "BackdropTemplate")
     f:SetSize(296, 334)
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
     f:SetFrameStrata("DIALOG")
@@ -2328,7 +2328,7 @@ local function BuildPicker()
     f:SetScript("OnDragStart", f.StartMoving)
     f:SetScript("OnDragStop", f.StopMovingOrSizing)
     f:Hide()
-    table.insert(UISpecialFrames, "PulseWatchFriendsPicker")
+    table.insert(UISpecialFrames, "SocialPulseFriendsPicker")
     pk.frame = f
     pk.offset = 0
     pk.searchQuery = ""
@@ -2501,7 +2501,7 @@ end
 
 function CP:UpdateFriendsOverlayVisibility()
     if not fo.frame then return end
-    local show = (PulseWatchDB == nil) or (PulseWatchDB.showFriendsOverlay ~= false)
+    local show = (SocialPulseDB == nil) or (SocialPulseDB.showFriendsOverlay ~= false)
     fo.frame:SetShown(show)
     if show then
         self:RefreshFriendsOverlay()
@@ -2509,8 +2509,8 @@ function CP:UpdateFriendsOverlayVisibility()
 end
 
 function CP:ToggleFriendsOverlay()
-    if not PulseWatchDB then return end
-    PulseWatchDB.showFriendsOverlay = not (PulseWatchDB.showFriendsOverlay ~= false)
+    if not SocialPulseDB then return end
+    SocialPulseDB.showFriendsOverlay = not (SocialPulseDB.showFriendsOverlay ~= false)
     self:UpdateFriendsOverlayVisibility()
     if self.RefreshSettingsUI then self:RefreshSettingsUI() end
 end
@@ -2520,7 +2520,7 @@ function CP:ApplyFriendsOverlayTheme()
     local t = self:GetTheme()
     local db = GetDB()
     self:ApplyFrameTheme(fo.frame, false)
-    fo.frame:SetScale((PulseWatchDB and PulseWatchDB.scale) or 1.0)
+    fo.frame:SetScale((SocialPulseDB and SocialPulseDB.scale) or 1.0)
     if fo.divider then
         fo.divider:SetVertexColor(t.accent[1], t.accent[2], t.accent[3], t.borderless and 0.12 or 0.42)
     end
@@ -2573,7 +2573,7 @@ function CP:InitFriendsOverlay()
     if fo.frame then return end
     local db = GetDB()
 
-    local f = CreateFrame("Frame", "PulseWatchFriendsOverlay", UIParent, "BackdropTemplate")
+    local f = CreateFrame("Frame", "SocialPulseFriendsOverlay", UIParent, "BackdropTemplate")
     f:SetSize((db and db.width) or WIDTH, HEADER_H + ROW_H + 10)
     f:SetFrameStrata("MEDIUM")
     f:SetClampedToScreen(true)
@@ -2647,7 +2647,7 @@ function CP:InitFriendsOverlay()
     fo.chatBtn:SetPoint("RIGHT", fo.pickBtn, "LEFT", -4, 0)
     fo.chatBtn:HookScript("OnEnter", function(selfBtn)
         GameTooltip:SetOwner(selfBtn, "ANCHOR_RIGHT")
-        GameTooltip:SetText("Open PulseWatch Main Chat", 1, 1, 1)
+        GameTooltip:SetText("Open SocialPulse Main Chat", 1, 1, 1)
         GameTooltip:Show()
     end)
     fo.chatBtn:HookScript("OnLeave", function() GameTooltip:Hide() end)

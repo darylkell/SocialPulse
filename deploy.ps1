@@ -2,8 +2,8 @@
     [string]$AddOnsDir = "C:\Program Files (x86)\World of Warcraft Forever\World of Warcraft\_forever_\Interface\AddOns"
 )
 
-$source = Join-Path $PSScriptRoot "PulseWatch"
-$dest = Join-Path $AddOnsDir "PulseWatch"
+$source = Join-Path $PSScriptRoot "SocialPulse"
+$dest = Join-Path $AddOnsDir "SocialPulse"
 
 if (-not (Test-Path $AddOnsDir)) {
     Write-Error "WoW AddOns directory not found: $AddOnsDir"
@@ -11,4 +11,4 @@ if (-not (Test-Path $AddOnsDir)) {
 }
 
 Copy-Item -Path $source -Destination $dest -Recurse -Force
-Write-Host "Deployed PulseWatch to $dest — run /reload in WoW."
+Write-Host "Deployed SocialPulse to $dest — run /reload in WoW."

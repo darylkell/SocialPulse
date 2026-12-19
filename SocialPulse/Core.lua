@@ -48,13 +48,13 @@ CP.SOUNDS = {
     none  = { lkey = "SOUND_NONE",  id = nil },
 }
 
--- 3 Signature 2027 Textured Rounded Themes for PulseWatch
+-- 3 Signature 2027 Textured Rounded Themes for SocialPulse
 CP.THEMES = {
     obsidian = {
         name = "Frosted Obsidian Glass", accentHex = "38BDF8",
-        panelTex = "Interface\\AddOns\\PulseWatch\\Textures\\panel_obsidian.tga",
+        panelTex = "Interface\\AddOns\\SocialPulse\\Textures\\panel_obsidian.tga",
         tileTex  = nil,
-        iconTex  = "Interface\\AddOns\\PulseWatch\\Textures\\icon_chatpulse_obsidian.tga",
+        iconTex  = "Interface\\AddOns\\SocialPulse\\Textures\\icon_chatpulse_obsidian.tga",
         bg = {0.06, 0.08, 0.12}, side = {0.09, 0.12, 0.17}, header = {0.11, 0.15, 0.22}, surface = {0.05, 0.07, 0.11},
         border = {0.38, 0.78, 0.98}, accent = {0.22, 0.74, 0.97},
         btnBg = {0.14, 0.19, 0.27}, btnBorder = {0.30, 0.62, 0.82}, btnHover = {0.20, 0.34, 0.48},
@@ -63,9 +63,9 @@ CP.THEMES = {
     },
     carbon = {
         name = "Neo-Tech Carbon Mesh", accentHex = "22D3EE",
-        panelTex = "Interface\\AddOns\\PulseWatch\\Textures\\panel_carbon.tga",
-        tileTex  = "Interface\\AddOns\\PulseWatch\\Textures\\tex_carbon_mesh.tga",
-        iconTex  = "Interface\\AddOns\\PulseWatch\\Textures\\icon_chatpulse_carbon.tga",
+        panelTex = "Interface\\AddOns\\SocialPulse\\Textures\\panel_carbon.tga",
+        tileTex  = "Interface\\AddOns\\SocialPulse\\Textures\\tex_carbon_mesh.tga",
+        iconTex  = "Interface\\AddOns\\SocialPulse\\Textures\\icon_chatpulse_carbon.tga",
         bg = {0.05, 0.08, 0.13}, side = {0.07, 0.11, 0.18}, header = {0.09, 0.15, 0.24}, surface = {0.04, 0.07, 0.11},
         border = {0.13, 0.83, 0.93}, accent = {0.13, 0.83, 0.93},
         btnBg = {0.11, 0.18, 0.28}, btnBorder = {0.15, 0.72, 0.85}, btnHover = {0.14, 0.36, 0.48},
@@ -74,9 +74,9 @@ CP.THEMES = {
     },
     arcane = {
         name = "Arcane Glassmorphism", accentHex = "EED082",
-        panelTex = "Interface\\AddOns\\PulseWatch\\Textures\\panel_arcane.tga",
+        panelTex = "Interface\\AddOns\\SocialPulse\\Textures\\panel_arcane.tga",
         tileTex  = nil,
-        iconTex  = "Interface\\AddOns\\PulseWatch\\Textures\\icon_chatpulse_arcane.tga",
+        iconTex  = "Interface\\AddOns\\SocialPulse\\Textures\\icon_chatpulse_arcane.tga",
         bg = {0.07, 0.09, 0.16}, side = {0.10, 0.12, 0.20}, header = {0.11, 0.14, 0.23}, surface = {0.06, 0.08, 0.14},
         border = {0.92, 0.79, 0.48}, accent = {0.93, 0.80, 0.48},
         btnBg = {0.13, 0.16, 0.25}, btnBorder = {0.85, 0.74, 0.48}, btnHover = {0.22, 0.24, 0.34},
@@ -85,9 +85,9 @@ CP.THEMES = {
     },
     noir = {
         name = "Midnight Noir", accentHex = "E2E8F0",
-        panelTex = "Interface\\AddOns\\PulseWatch\\Textures\\panel_noir.tga",
+        panelTex = "Interface\\AddOns\\SocialPulse\\Textures\\panel_noir.tga",
         tileTex  = nil,
-        iconTex  = "Interface\\AddOns\\PulseWatch\\Textures\\icon_chatpulse_silver.tga",
+        iconTex  = "Interface\\AddOns\\SocialPulse\\Textures\\icon_chatpulse_silver.tga",
         bg = {0.04, 0.04, 0.05}, side = {0.07, 0.07, 0.09}, header = {0.08, 0.08, 0.10}, surface = {0.03, 0.03, 0.04},
         border = {0.65, 0.68, 0.74}, accent = {0.88, 0.90, 0.94},
         btnBg = {0.10, 0.10, 0.13}, btnBorder = {0.55, 0.58, 0.64}, btnHover = {0.18, 0.19, 0.23},
@@ -96,9 +96,9 @@ CP.THEMES = {
     },
     slate = {
         name = "Titanium Gray", accentHex = "CBD5E1",
-        panelTex = "Interface\\AddOns\\PulseWatch\\Textures\\panel_slate.tga",
+        panelTex = "Interface\\AddOns\\SocialPulse\\Textures\\panel_slate.tga",
         tileTex  = nil,
-        iconTex  = "Interface\\AddOns\\PulseWatch\\Textures\\icon_chatpulse_silver.tga",
+        iconTex  = "Interface\\AddOns\\SocialPulse\\Textures\\icon_chatpulse_silver.tga",
         bg = {0.11, 0.12, 0.15}, side = {0.15, 0.16, 0.20}, header = {0.16, 0.18, 0.22}, surface = {0.09, 0.10, 0.12},
         border = {0.68, 0.72, 0.78}, accent = {0.82, 0.86, 0.91},
         btnBg = {0.18, 0.20, 0.24}, btnBorder = {0.58, 0.62, 0.68}, btnHover = {0.26, 0.28, 0.34},
@@ -107,9 +107,9 @@ CP.THEMES = {
     },
     borderless = {
         name = "Borderless Stealth", accentHex = "CBD5E1", borderless = true,
-        panelTex = "Interface\\AddOns\\PulseWatch\\Textures\\panel_borderless.tga",
+        panelTex = "Interface\\AddOns\\SocialPulse\\Textures\\panel_borderless.tga",
         tileTex  = nil,
-        iconTex  = "Interface\\AddOns\\PulseWatch\\Textures\\icon_chatpulse_silver.tga",
+        iconTex  = "Interface\\AddOns\\SocialPulse\\Textures\\icon_chatpulse_silver.tga",
         bg = {0.04, 0.05, 0.06}, side = {0.07, 0.08, 0.10}, header = {0.08, 0.09, 0.11}, surface = {0.03, 0.04, 0.05},
         border = {0.00, 0.00, 0.00}, accent = {0.84, 0.88, 0.92},
         btnBg = {0.11, 0.12, 0.15}, btnBorder = {0.00, 0.00, 0.00}, btnHover = {0.20, 0.22, 0.26},
@@ -156,9 +156,9 @@ function CP:Print(msg)
 end
 
 function CP:GetTheme()
-    local key = (PulseWatchDB and PulseWatchDB.theme) or "obsidian"
+    local key = (SocialPulseDB and SocialPulseDB.theme) or "obsidian"
     if not self.THEMES[key] then
-        if PulseWatchDB then PulseWatchDB.theme = "obsidian" end
+        if SocialPulseDB then SocialPulseDB.theme = "obsidian" end
         key = "obsidian"
     end
     return self.THEMES[key]
@@ -166,7 +166,7 @@ end
 
 function CP:SetTheme(key)
     if not self.THEMES[key] then return end
-    PulseWatchDB.theme = key
+    SocialPulseDB.theme = key
     if self.ApplyTheme then self:ApplyTheme() end
     if self.RefreshUI then self:RefreshUI() end
     if self.RefreshSettingsUI then self:RefreshSettingsUI() end
@@ -174,7 +174,7 @@ function CP:SetTheme(key)
 end
 
 function CP:GetChatFontSize()
-    local sz = (PulseWatchDB and PulseWatchDB.fontSize) or 11
+    local sz = (SocialPulseDB and SocialPulseDB.fontSize) or 11
     if sz < 9 then sz = 9 end
     if sz > 20 then sz = 20 end
     return sz
@@ -184,8 +184,8 @@ function CP:AdjustChatFontSize(delta)
     local cur = self:GetChatFontSize()
     local nxt = math.max(9, math.min(20, cur + (delta or 0)))
     if nxt == cur then return end
-    if PulseWatchDB then
-        PulseWatchDB.fontSize = nxt
+    if SocialPulseDB then
+        SocialPulseDB.fontSize = nxt
     end
     if self.ApplySmartFonts then self:ApplySmartFonts() end
     if self.RefreshUI then self:RefreshUI() end
@@ -193,8 +193,8 @@ function CP:AdjustChatFontSize(delta)
 end
 
 function CP:PlayNotifySound(overrideKey)
-    local key = overrideKey or (PulseWatchDB and PulseWatchDB.soundKey) or "tell"
-    if not overrideKey and PulseWatchDB and PulseWatchDB.playSound == false then return end
+    local key = overrideKey or (SocialPulseDB and SocialPulseDB.soundKey) or "tell"
+    if not overrideKey and SocialPulseDB and SocialPulseDB.playSound == false then return end
     local info = self.SOUNDS[key]
     if info and info.id and PlaySound then
         pcall(PlaySound, info.id, "Master")
@@ -315,7 +315,7 @@ end
 
 function CP:GetOrCreateConversation(name, isBNet, bnetID, guid)
     local key = self:NormalizeKey(name, isBNet, bnetID)
-    local conv = PulseWatchDB.conversations[key]
+    local conv = SocialPulseDB.conversations[key]
     if not conv then
         local meta = isBNet and { isFriend = true, online = true } or self:LookupPlayerMeta(name)
         local classFile = meta.classFile
@@ -325,7 +325,7 @@ function CP:GetOrCreateConversation(name, isBNet, bnetID, guid)
         end
 
         local known = isBNet or meta.isFriend or meta.isGuild or meta.isGroup
-        local isReq = (PulseWatchDB.requestsFilter ~= false) and (not known)
+        local isReq = (SocialPulseDB.requestsFilter ~= false) and (not known)
 
         conv = {
             key = key,
@@ -347,7 +347,7 @@ function CP:GetOrCreateConversation(name, isBNet, bnetID, guid)
             note = "",
             messages = {},
         }
-        PulseWatchDB.conversations[key] = conv
+        SocialPulseDB.conversations[key] = conv
     else
         -- Refresh metadata if newly available
         if name and name ~= "" and not conv.isBNet then
@@ -387,8 +387,8 @@ end
 
 function CP:GetTotalUnread()
     local total = 0
-    if not PulseWatchDB or not PulseWatchDB.conversations then return 0 end
-    for _, conv in pairs(PulseWatchDB.conversations) do
+    if not SocialPulseDB or not SocialPulseDB.conversations then return 0 end
+    for _, conv in pairs(SocialPulseDB.conversations) do
         if not conv.muted then
             total = total + (conv.unread or 0)
         end
@@ -397,7 +397,7 @@ function CP:GetTotalUnread()
 end
 
 function CP:MarkRead(key)
-    local conv = key and PulseWatchDB.conversations[key]
+    local conv = key and SocialPulseDB.conversations[key]
     if conv then
         conv.unread = 0
         if self.UpdateMinimapBadge then self:UpdateMinimapBadge() end
@@ -407,8 +407,8 @@ function CP:MarkRead(key)
 end
 
 function CP:MarkAllRead()
-    if not PulseWatchDB or not PulseWatchDB.conversations then return end
-    for _, conv in pairs(PulseWatchDB.conversations) do
+    if not SocialPulseDB or not SocialPulseDB.conversations then return end
+    for _, conv in pairs(SocialPulseDB.conversations) do
         if conv then conv.unread = 0 end
     end
     if self.HideToast then self:HideToast() end
@@ -420,7 +420,7 @@ function CP:MarkAllRead()
 end
 
 function CP:SelectConversation(key)
-    if not key or not PulseWatchDB.conversations[key] then return end
+    if not key or not SocialPulseDB.conversations[key] then return end
     self.activeChannel = "whisper"
     self.activeKey = key
     self:MarkRead(key)
@@ -680,9 +680,9 @@ function CP:GetLocalPlayerInfo(name)
 end
 
 function CP:GetCachedConversationInfo(name)
-    if not name or name == "" or not PulseWatchDB or not PulseWatchDB.conversations then return nil end
+    if not name or name == "" or not SocialPulseDB or not SocialPulseDB.conversations then return nil end
     local shortTarget = string.lower(self:StripRealm(name))
-    for _, conv in pairs(PulseWatchDB.conversations) do
+    for _, conv in pairs(SocialPulseDB.conversations) do
         if conv and not conv.isBNet and conv.name and string.lower(self:StripRealm(conv.name)) == shortTarget then
             local classStr = conv.classFile and LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[conv.classFile]
             return {
@@ -715,7 +715,7 @@ function CP:WhoPlayerByName(name)
     end
 
     -- 2. Never call protected SendWho() directly from untrusted Lua (causes ADDON_ACTION_BLOCKED).
-    -- Show cached PulseWatch metadata immediately + a secure /who macro button inside the Who card,
+    -- Show cached SocialPulse metadata immediately + a secure /who macro button inside the Who card,
     -- and listen for WHO_LIST_UPDATE to fill in live server details when the user clicks /who!
     self.pendingWhoTarget = short
     self.pendingWhoFull = name
@@ -1136,8 +1136,8 @@ function CP:FormatMessageForDisplay(text, searchQuery)
 end
 
 function CP:OpenConversationPreferred(key, focusInput)
-    if not key or not PulseWatchDB or not PulseWatchDB.conversations[key] then return end
-    if PulseWatchDB.defaultPopout ~= false and self.PopOutConversation then
+    if not key or not SocialPulseDB or not SocialPulseDB.conversations[key] then return end
+    if SocialPulseDB.defaultPopout ~= false and self.PopOutConversation then
         self:PopOutConversation(key, focusInput)
     else
         self:SelectConversation(key)
@@ -1146,11 +1146,11 @@ function CP:OpenConversationPreferred(key, focusInput)
 end
 
 function CP:GetLastIncomingConversationKey()
-    if self.lastIncomingKey and PulseWatchDB and PulseWatchDB.conversations and PulseWatchDB.conversations[self.lastIncomingKey] then
+    if self.lastIncomingKey and SocialPulseDB and SocialPulseDB.conversations and SocialPulseDB.conversations[self.lastIncomingKey] then
         return self.lastIncomingKey
     end
     local bestKey, bestTime = nil, 0
-    for k, conv in pairs((PulseWatchDB and PulseWatchDB.conversations) or {}) do
+    for k, conv in pairs((SocialPulseDB and SocialPulseDB.conversations) or {}) do
         if conv and (conv.lastTime or 0) > bestTime then
             bestTime = conv.lastTime or 0
             bestKey = k
@@ -1160,7 +1160,7 @@ function CP:GetLastIncomingConversationKey()
 end
 
 function CP:HandleReplyKeyHook(chatFrame)
-    if not PulseWatchDB or PulseWatchDB.popoutOnReply == false then return end
+    if not SocialPulseDB or SocialPulseDB.popoutOnReply == false then return end
     if not self.PopOutConversation then return end
 
     local target, tellType = nil, nil
@@ -1181,7 +1181,7 @@ function CP:HandleReplyKeyHook(chatFrame)
         if tellType == "BN_WHISPER" then
             -- Match existing BNet conversation by name
             local lowerT = string.lower(tostring(target))
-            for k, conv in pairs(PulseWatchDB.conversations or {}) do
+            for k, conv in pairs(SocialPulseDB.conversations or {}) do
                 if conv and conv.isBNet and string.lower(tostring(conv.name or "")) == lowerT then
                     key = k
                     break
@@ -1197,7 +1197,7 @@ function CP:HandleReplyKeyHook(chatFrame)
     end
     if not key then return end
 
-    -- Cleanly deactivate Blizzard's default chat input box so typing goes straight into PulseWatch
+    -- Cleanly deactivate Blizzard's default chat input box so typing goes straight into SocialPulse
     local eb = (ChatEdit_GetActiveWindow and ChatEdit_GetActiveWindow())
         or (chatFrame and chatFrame.editBox)
         or (DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.editBox)
@@ -1233,7 +1233,7 @@ function CP:StartNewConversation(targetName)
 end
 
 function CP:GetOutboundTemplate(key)
-    if PulseWatchDB and PulseWatchDB.sendTemplatesInEnglish ~= false then
+    if SocialPulseDB and SocialPulseDB.sendTemplatesInEnglish ~= false then
         return self:LFor(key, "enUS")
     end
     return self:L(key)
@@ -1265,7 +1265,7 @@ function CP:ResolveTemplate(text)
 end
 
 function CP:SendMessageTo(key, text)
-    local conv = key and PulseWatchDB.conversations[key]
+    local conv = key and SocialPulseDB.conversations[key]
     if not conv then return end
     text = tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", "")
     if text == "" then return end
@@ -1283,7 +1283,7 @@ function CP:SendMessageTo(key, text)
         if self.RefreshPopouts then self:RefreshPopouts(key) end
         if C_Timer and C_Timer.After then
             C_Timer.After(1.1, function()
-                self:HandleIncoming("in", conv.name, "PulseWatch test echo: " .. text, false, nil, nil, true)
+                self:HandleIncoming("in", conv.name, "SocialPulse test echo: " .. text, false, nil, nil, true)
             end)
         end
         return
@@ -1319,11 +1319,11 @@ end
 
 -- Custom Quick Templates CRUD
 function CP:GetCustomTemplates()
-    if not PulseWatchDB then return {} end
-    if not PulseWatchDB.customTemplates then
-        PulseWatchDB.customTemplates = {}
+    if not SocialPulseDB then return {} end
+    if not SocialPulseDB.customTemplates then
+        SocialPulseDB.customTemplates = {}
     end
-    return PulseWatchDB.customTemplates
+    return SocialPulseDB.customTemplates
 end
 
 function CP:AddCustomTemplate(label, text)
@@ -1361,16 +1361,16 @@ end
 
 -- Auto-Prune old read, unpinned conversations
 function CP:PruneOldConversations(silent)
-    if not PulseWatchDB or not PulseWatchDB.conversations then return 0 end
-    local days = tonumber(PulseWatchDB.autoPruneDays) or 0
+    if not SocialPulseDB or not SocialPulseDB.conversations then return 0 end
+    local days = tonumber(SocialPulseDB.autoPruneDays) or 0
     if days <= 0 then return 0 end
     local cutoff = time() - (days * 86400)
     local removed = 0
-    for key, conv in pairs(PulseWatchDB.conversations) do
+    for key, conv in pairs(SocialPulseDB.conversations) do
         if conv and not conv.pinned and (conv.unread or 0) == 0 then
             local lastT = tonumber(conv.lastTime) or 0
             if lastT > 0 and lastT < cutoff then
-                PulseWatchDB.conversations[key] = nil
+                SocialPulseDB.conversations[key] = nil
                 if self.activeKey == key then
                     self.activeKey = nil
                 end
@@ -1391,8 +1391,8 @@ end
 
 function CP:GetRequestCount()
     local count = 0
-    if not PulseWatchDB or not PulseWatchDB.conversations then return 0 end
-    for _, conv in pairs(PulseWatchDB.conversations) do
+    if not SocialPulseDB or not SocialPulseDB.conversations then return 0 end
+    for _, conv in pairs(SocialPulseDB.conversations) do
         if conv and conv.isRequest then
             count = count + 1
         end
@@ -1402,7 +1402,7 @@ end
 
 -- Quick Actions
 function CP:InviteContact(key)
-    local conv = key and PulseWatchDB.conversations[key]
+    local conv = key and SocialPulseDB.conversations[key]
     if not conv or conv.isTest then return end
     if conv.isBNet and conv.bnetID and BNInviteFriend then
         pcall(BNInviteFriend, conv.bnetID)
@@ -1413,7 +1413,7 @@ function CP:InviteContact(key)
 end
 
 function CP:WhoContact(key)
-    local conv = key and PulseWatchDB.conversations[key]
+    local conv = key and SocialPulseDB.conversations[key]
     if not conv or conv.isTest then return end
     if conv.isBNet then
         if self.ShowBNetCharsPopup then
@@ -1435,7 +1435,7 @@ function CP:AddFriendByName(name)
 end
 
 function CP:AddFriendContact(key)
-    local conv = key and PulseWatchDB.conversations[key]
+    local conv = key and SocialPulseDB.conversations[key]
     if not conv or conv.isBNet or conv.isTest then return end
     self:AddFriendByName(conv.name)
 end
@@ -1481,7 +1481,7 @@ function CP:TradePlayerByName(name)
 end
 
 function CP:TradeContact(key)
-    local conv = key and PulseWatchDB.conversations[key]
+    local conv = key and SocialPulseDB.conversations[key]
     if not conv or conv.isBNet or conv.isTest then return end
     self:TradePlayerByName(conv.name)
 end
@@ -1498,8 +1498,8 @@ function CP:CanInviteToGroup()
 end
 
 function CP:CheckAutoInvite(conv, msg)
-    if not conv or conv.isTest or not msg or not PulseWatchDB or not PulseWatchDB.autoInvite then return end
-    local kwRaw = tostring(PulseWatchDB.autoInviteKeywords or "")
+    if not conv or conv.isTest or not msg or not SocialPulseDB or not SocialPulseDB.autoInvite then return end
+    local kwRaw = tostring(SocialPulseDB.autoInviteKeywords or "")
     if kwRaw == "" then return end
 
     local cleanedMsg = string.lower(tostring(msg):gsub("^%s+", ""):gsub("%s+$", ""))
@@ -1515,7 +1515,7 @@ function CP:CheckAutoInvite(conv, msg)
     end
     if not matchedKw then return end
 
-    if PulseWatchDB.autoInviteFriendsOnly ~= false then
+    if SocialPulseDB.autoInviteFriendsOnly ~= false then
         local allowed = conv.isBNet or conv.isFriend
         if not allowed and not conv.isBNet then
             local meta = self:LookupPlayerMeta(conv.name)
@@ -1531,13 +1531,13 @@ function CP:CheckAutoInvite(conv, msg)
 end
 
 function CP:IgnoreContact(key)
-    local conv = key and PulseWatchDB.conversations[key]
+    local conv = key and SocialPulseDB.conversations[key]
     if not conv then return end
     if not conv.isBNet and not conv.isTest then
         local ignFn = (C_FriendList and C_FriendList.AddIgnore) or AddIgnore
         if ignFn then pcall(ignFn, conv.name) end
     end
-    PulseWatchDB.conversations[key] = nil
+    SocialPulseDB.conversations[key] = nil
     if self.activeKey == key then self.activeKey = nil end
     if self.ClosePopout then self:ClosePopout(key) end
     if self.RefreshUI then self:RefreshUI() end
@@ -1546,7 +1546,7 @@ function CP:IgnoreContact(key)
 end
 
 function CP:AcceptRequest(key)
-    local conv = key and PulseWatchDB.conversations[key]
+    local conv = key and SocialPulseDB.conversations[key]
     if not conv then return end
     conv.isRequest = false
     if self.RefreshUI then self:RefreshUI() end
@@ -1554,14 +1554,14 @@ function CP:AcceptRequest(key)
 end
 
 function CP:TogglePin(key)
-    local conv = key and PulseWatchDB.conversations[key]
+    local conv = key and SocialPulseDB.conversations[key]
     if not conv then return end
     conv.pinned = not conv.pinned
     if self.RefreshUI then self:RefreshUI() end
 end
 
 function CP:ToggleMute(key)
-    local conv = key and PulseWatchDB.conversations[key]
+    local conv = key and SocialPulseDB.conversations[key]
     if not conv then return end
     conv.muted = not conv.muted
     if self.RefreshUI then self:RefreshUI() end
@@ -1580,7 +1580,7 @@ function CP:StripWoWFormatting(text)
 end
 
 function CP:FormatConversationExport(key)
-    local conv = key and PulseWatchDB.conversations[key]
+    local conv = key and SocialPulseDB.conversations[key]
     if not conv or not conv.messages or #conv.messages == 0 then return "" end
     local lines = {}
     for i = 1, #conv.messages do
@@ -1593,7 +1593,7 @@ function CP:FormatConversationExport(key)
 end
 
 function CP:ClearConversation(key)
-    local conv = key and PulseWatchDB.conversations[key]
+    local conv = key and SocialPulseDB.conversations[key]
     if not conv then return end
     conv.messages = {}
     conv.unread = 0
@@ -1604,8 +1604,8 @@ function CP:ClearConversation(key)
 end
 
 function CP:DeleteConversation(key)
-    if not key or not PulseWatchDB.conversations[key] then return end
-    PulseWatchDB.conversations[key] = nil
+    if not key or not SocialPulseDB.conversations[key] then return end
+    SocialPulseDB.conversations[key] = nil
     if self.activeKey == key then
         self.activeKey = nil
     end
@@ -1616,7 +1616,7 @@ function CP:DeleteConversation(key)
 end
 
 function CP:ClearAllHistory()
-    PulseWatchDB.conversations = {}
+    SocialPulseDB.conversations = {}
     if self.channels then
         for _, ch in pairs(self.channels) do
             ch.messages = {}
@@ -1634,7 +1634,7 @@ end
 function CP:GetFilteredConversations()
     local list = {}
     local q = string.lower(self.searchQuery or "")
-    for _, conv in pairs(PulseWatchDB.conversations or {}) do
+    for _, conv in pairs(SocialPulseDB.conversations or {}) do
         conv._matchPreview = nil
         conv._matchCount = 0
 
@@ -1720,10 +1720,10 @@ function CP:HandleIncoming(dir, sender, msg, isBNet, bnetID, guid, isTest)
                 if isVIP and self.PlayVIPAlertSound then
                     self:PlayVIPAlertSound(true)
                 end
-                if PulseWatchDB.autoBusy and not self.combatAutoReplied[conv.key] and not conv.isTest then
+                if SocialPulseDB.autoBusy and not self.combatAutoReplied[conv.key] and not conv.isTest then
                     self.combatAutoReplied[conv.key] = true
-                    local busyText = (PulseWatchDB.autoBusyMsg and PulseWatchDB.autoBusyMsg ~= "")
-                        and PulseWatchDB.autoBusyMsg
+                    local busyText = (SocialPulseDB.autoBusyMsg and SocialPulseDB.autoBusyMsg ~= "")
+                        and SocialPulseDB.autoBusyMsg
                         or self:GetOutboundTemplate("AUTO_BUSY_DEFAULT")
                     self:SendMessageTo(conv.key, busyText)
                 end
@@ -1732,10 +1732,10 @@ function CP:HandleIncoming(dir, sender, msg, isBNet, bnetID, guid, isTest)
                 if not playedVIP then
                     self:PlayNotifySound()
                 end
-                if PulseWatchDB.autoOpen and not mainVisible and not popoutVisible then
+                if SocialPulseDB.autoOpen and not mainVisible and not popoutVisible then
                     self:MarkRead(conv.key)
                     self:OpenConversationPreferred(conv.key, false) -- never steal focus on incoming
-                elseif PulseWatchDB.showToast ~= false and not isViewingThis and self.ShowToast then
+                elseif SocialPulseDB.showToast ~= false and not isViewingThis and self.ShowToast then
                     self:ShowToast(conv, msg)
                 end
             end
@@ -1757,7 +1757,7 @@ end
 function CP:SimulateTestWhisper()
     local samples = {
         "Hey! Are you free for a quick dungeon run? [Hearthstone]",
-        "Selam! PulseWatch pop-up bildirimi test mesajı. https://discord.gg/pulsewatch",
+        "Selam! SocialPulse pop-up bildirimi test mesajı. https://discord.gg/socialpulse",
         "Can you craft or trade in Stormwind? Check wowhead.com/classic",
     }
     local text = samples[math.random(1, #samples)]
@@ -1790,29 +1790,29 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
         local loadedName = ...
         if loadedName ~= addonName then return end
 
-        PulseWatchDB = PulseWatchDB or {}
+        SocialPulseDB = SocialPulseDB or {}
         for k, v in pairs(DEFAULTS) do
-            if PulseWatchDB[k] == nil then
+            if SocialPulseDB[k] == nil then
                 if type(v) == "table" then
-                    PulseWatchDB[k] = {}
+                    SocialPulseDB[k] = {}
                 else
-                    PulseWatchDB[k] = v
+                    SocialPulseDB[k] = v
                 end
             end
         end
-        if not PulseWatchDB.language then
-            PulseWatchDB.language = CP:DetectDefaultLanguage()
+        if not SocialPulseDB.language then
+            SocialPulseDB.language = CP:DetectDefaultLanguage()
         end
-        if not PulseWatchDB.conversations then
-            PulseWatchDB.conversations = {}
+        if not SocialPulseDB.conversations then
+            SocialPulseDB.conversations = {}
         end
-        if not PulseWatchDB.channels then
-            PulseWatchDB.channels = {}
+        if not SocialPulseDB.channels then
+            SocialPulseDB.channels = {}
         end
         for _, cid in ipairs({ "guild", "party", "raid" }) do
-            local ch = PulseWatchDB.channels[cid]
+            local ch = SocialPulseDB.channels[cid]
             if not ch then
-                PulseWatchDB.channels[cid] = { id = cid, messages = {}, unread = 0, draft = "" }
+                SocialPulseDB.channels[cid] = { id = cid, messages = {}, unread = 0, draft = "" }
             else
                 ch.id = cid
                 if not ch.messages then ch.messages = {} end
@@ -1820,7 +1820,7 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
                 if ch.draft == nil then ch.draft = "" end
             end
         end
-        CP.channels = PulseWatchDB.channels
+        CP.channels = SocialPulseDB.channels
 
         if CP.PruneOldConversations then CP:PruneOldConversations(true) end
         if CP.InitUI then CP:InitUI() end
@@ -1834,7 +1834,7 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
         if CP.UpdateMinimapBadge then CP:UpdateMinimapBadge() end
         if CP.UpdateWidget then CP:UpdateWidget() end
 
-        -- Hook Blizzard's R / Shift+R Reply key to open PulseWatch's compact mini-window directly
+        -- Hook Blizzard's R / Shift+R Reply key to open SocialPulse's compact mini-window directly
         if hooksecurefunc and not CP._replyHooked then
             CP._replyHooked = true
             if ChatFrame_ReplyTell then
@@ -1918,7 +1918,7 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
         CP.combatQueuedCount = 0
         CP.combatQueuedSenders = {}
         CP.combatAutoReplied = {}
-        if PulseWatchDB and PulseWatchDB.combatHide then
+        if SocialPulseDB and SocialPulseDB.combatHide then
             if CP.mainFrame and CP.mainFrame:IsShown() then
                 CP.wasOpenBeforeCombat = true
                 CP.mainFrame:Hide()
@@ -1951,7 +1951,7 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
             CP:PlayNotifySound()
 
             local singleKey = (senderCount == 1) and onlyKey or nil
-            if PulseWatchDB and PulseWatchDB.autoOpen then
+            if SocialPulseDB and SocialPulseDB.autoOpen then
                 if singleKey then
                     CP:MarkRead(singleKey)
                     CP:OpenConversationPreferred(singleKey, false)
@@ -1960,7 +1960,7 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
                     CP.activeTab = "unread"
                     if CP.ShowMainWindow then CP:ShowMainWindow(false) end
                 end
-            elseif PulseWatchDB and PulseWatchDB.showToast ~= false and CP.ShowCombatSummaryToast then
+            elseif SocialPulseDB and SocialPulseDB.showToast ~= false and CP.ShowCombatSummaryToast then
                 CP:ShowCombatSummaryToast(count, singleKey)
             end
         end
@@ -1968,9 +1968,9 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
 end)
 
 -- Slash Commands
-SLASH_PULSEWATCH1 = "/pulsewatch"
-SLASH_PULSEWATCH2 = "/pw"
-SlashCmdList["PULSEWATCH"] = function(input)
+SLASH_SOCIALPULSE1 = "/socialpulse"
+SLASH_SOCIALPULSE2 = "/sp"
+SlashCmdList["SOCIALPULSE"] = function(input)
     local cmd, arg = strsplit(" ", tostring(input or ""), 2)
     cmd = string.lower(cmd or "")
     arg = arg and arg:gsub("^%s+", ""):gsub("%s+$", "") or ""

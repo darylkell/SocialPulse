@@ -1,9 +1,9 @@
 local _, CP = ...
 
--- Modern Popup Chat UI for PulseWatch
+-- Modern Popup Chat UI for SocialPulse
 -- Supports 10 Pulse themes, 20 live languages, smart folders, live player context, drafts, and item links.
 
-local ROBOTO_FONT = "Interface\\AddOns\\PulseWatch\\Fonts\\Roboto-Regular.ttf"
+local ROBOTO_FONT = "Interface\\AddOns\\SocialPulse\\Fonts\\Roboto-Regular.ttf"
 local CJK_FONTS = {
     koKR = "Fonts\\2002.TTF",
     zhCN = "Fonts\\ARKai_T.ttf",
@@ -30,7 +30,7 @@ local ui = {
     popoutsHiddenForCombat = {},
 }
 
-local robotoFontObj = CreateFont("PulseWatchRobotoFont")
+local robotoFontObj = CreateFont("SocialPulseRobotoFont")
 robotoFontObj:CopyFontObject("GameFontHighlightSmall")
 do
     local ok = pcall(robotoFontObj.SetFont, robotoFontObj, ROBOTO_FONT, 11, "")
@@ -57,7 +57,7 @@ CP.BACKDROP_DARK = BACKDROP_DARK
 CP.BACKDROP_CLASSIC = BACKDROP_CLASSIC
 
 function CP:GetTargetFont()
-    local lang = (PulseWatchDB and PulseWatchDB.language) or "enUS"
+    local lang = (SocialPulseDB and SocialPulseDB.language) or "enUS"
     local targetFont = CJK_FONTS[lang]
     if not targetFont and not robotoMissing then
         targetFont = ROBOTO_FONT
@@ -356,7 +356,7 @@ end
 
 local function EnsurePromptModal()
     if ui.promptFrame then return ui.promptFrame end
-    local f = CreateFrame("Frame", "PulseWatchPromptFrame", UIParent, "BackdropTemplate")
+    local f = CreateFrame("Frame", "SocialPulsePromptFrame", UIParent, "BackdropTemplate")
     f:SetSize(290, 112)
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 60)
     f:SetFrameStrata("DIALOG")
@@ -366,7 +366,7 @@ local function EnsurePromptModal()
     f:SetScript("OnDragStart", f.StartMoving)
     f:SetScript("OnDragStop", f.StopMovingOrSizing)
     f:Hide()
-    table.insert(UISpecialFrames, "PulseWatchPromptFrame")
+    table.insert(UISpecialFrames, "SocialPulsePromptFrame")
 
     ui.promptTitle = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     ui.promptTitle:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -12)
@@ -425,7 +425,7 @@ end
 
 function CP:ShowCopyPopup(text, customTitle, isLarge)
     if not ui.copyFrame then
-        local f = CreateFrame("Frame", "PulseWatchCopyFrame", UIParent, "BackdropTemplate")
+        local f = CreateFrame("Frame", "SocialPulseCopyFrame", UIParent, "BackdropTemplate")
         f:SetSize(440, 260)
         f:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
         f:SetFrameStrata("DIALOG")
@@ -436,7 +436,7 @@ function CP:ShowCopyPopup(text, customTitle, isLarge)
         f:SetScript("OnDragStart", f.StartMoving)
         f:SetScript("OnDragStop", f.StopMovingOrSizing)
         f:Hide()
-        table.insert(UISpecialFrames, "PulseWatchCopyFrame")
+        table.insert(UISpecialFrames, "SocialPulseCopyFrame")
 
         ui.copyTitle = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
         ui.copyTitle:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -12)
@@ -445,13 +445,13 @@ function CP:ShowCopyPopup(text, customTitle, isLarge)
         local closeC = CP:CreateModernBtn(f, 22, 22, "X", function() f:Hide() end)
         closeC:SetPoint("TOPRIGHT", f, "TOPRIGHT", -10, -8)
 
-        local scroll = CreateFrame("ScrollFrame", "PulseWatchCopyScroll", f)
+        local scroll = CreateFrame("ScrollFrame", "SocialPulseCopyScroll", f)
         scroll:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -36)
         scroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -24, 14)
         scroll:EnableMouseWheel(true)
         ui.copyScroll = scroll
 
-        local sb = CreateFrame("Slider", "PulseWatchCopyScrollBar", f)
+        local sb = CreateFrame("Slider", "SocialPulseCopyScrollBar", f)
         sb:SetOrientation("VERTICAL")
         sb:SetWidth(6)
         sb:SetPoint("TOPLEFT", scroll, "TOPRIGHT", 4, -2)
@@ -581,13 +581,13 @@ function CP:ShowPlayerMenu(targetName, displayName, hideWhisper)
         ui.playerMenuCatcher:SetScript("OnClick", HidePlayerMenu)
         ui.playerMenuCatcher:Hide()
 
-        local m = CreateFrame("Frame", "PulseWatchPlayerMenu", UIParent, "BackdropTemplate")
+        local m = CreateFrame("Frame", "SocialPulsePlayerMenu", UIParent, "BackdropTemplate")
         m:SetSize(156, 152)
         m:SetFrameStrata("FULLSCREEN_DIALOG")
         m:SetClampedToScreen(true)
         m:EnableMouse(true)
         m:Hide()
-        table.insert(UISpecialFrames, "PulseWatchPlayerMenu")
+        table.insert(UISpecialFrames, "SocialPulsePlayerMenu")
 
         ui.playerMenuTitle = m:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         ui.playerMenuTitle:SetPoint("TOPLEFT", m, "TOPLEFT", 10, -8)
@@ -666,7 +666,7 @@ end
 function CP:ShowWhoPopup(info)
     if not info then return end
     if not ui.whoFrame then
-        local f = CreateFrame("Frame", "PulseWatchWhoFrame", UIParent, "BackdropTemplate")
+        local f = CreateFrame("Frame", "SocialPulseWhoFrame", UIParent, "BackdropTemplate")
         f:SetSize(300, 148)
         f:SetPoint("CENTER", UIParent, "CENTER", 0, 50)
         f:SetFrameStrata("FULLSCREEN_DIALOG")
@@ -677,7 +677,7 @@ function CP:ShowWhoPopup(info)
         f:SetScript("OnDragStart", f.StartMoving)
         f:SetScript("OnDragStop", f.StopMovingOrSizing)
         f:Hide()
-        table.insert(UISpecialFrames, "PulseWatchWhoFrame")
+        table.insert(UISpecialFrames, "SocialPulseWhoFrame")
 
         local closeW = CP:CreateModernBtn(f, 22, 22, "X", function() f:Hide() end)
         closeW:SetPoint("TOPRIGHT", f, "TOPRIGHT", -10, -8)
@@ -1430,7 +1430,7 @@ function CP:RefreshUI()
     end
 
     -- Active conversation pane
-    local activeConv = self.activeKey and PulseWatchDB.conversations[self.activeKey]
+    local activeConv = self.activeKey and SocialPulseDB.conversations[self.activeKey]
     if activeConv then
         ui.headerBar:Show()
         local activeClass = (activeConv.isBNet and activeConv.online == false) and nil or activeConv.classFile
@@ -1525,10 +1525,10 @@ function CP:ApplyTheme()
     if not ui.mainFrame then return end
     local t = self:GetTheme()
     self:ApplyFrameTheme(ui.mainFrame, false)
-    ui.mainFrame:SetScale((PulseWatchDB and PulseWatchDB.scale) or 1.0)
+    ui.mainFrame:SetScale((SocialPulseDB and SocialPulseDB.scale) or 1.0)
     ui.titleText:SetText("|cffF8FAFC" .. self:L("TITLE") .. "|r")
     if ui.logoTex then
-        ui.logoTex:SetTexture(t.iconTex or "Interface\\AddOns\\PulseWatch\\Textures\\icon_chatpulse.tga")
+        ui.logoTex:SetTexture(t.iconTex or "Interface\\AddOns\\SocialPulse\\Textures\\icon_chatpulse.tga")
         ui.logoTex:SetVertexColor(1, 1, 1, 1)
     end
 
@@ -1755,12 +1755,12 @@ function CP:LayoutBottomTabs()
 end
 
 function CP:InitUI()
-    local f = CreateFrame("Frame", "PulseWatchMainFrame", UIParent, "BackdropTemplate")
-    local initW = (PulseWatchDB.windowSize and PulseWatchDB.windowSize.w) or 650
-    local initH = (PulseWatchDB.windowSize and PulseWatchDB.windowSize.h) or 440
+    local f = CreateFrame("Frame", "SocialPulseMainFrame", UIParent, "BackdropTemplate")
+    local initW = (SocialPulseDB.windowSize and SocialPulseDB.windowSize.w) or 650
+    local initH = (SocialPulseDB.windowSize and SocialPulseDB.windowSize.h) or 440
     f:SetSize(initW, initH)
-    if PulseWatchDB.windowPos then
-        local p = PulseWatchDB.windowPos
+    if SocialPulseDB.windowPos then
+        local p = SocialPulseDB.windowPos
         f:SetPoint(p.point or "CENTER", UIParent, p.relPoint or "CENTER", p.x or 0, p.y or 0)
     else
         f:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
@@ -1782,10 +1782,10 @@ function CP:InitUI()
     f:SetScript("OnDragStop", function(selfFrame)
         selfFrame:StopMovingOrSizing()
         local point, _, relPoint, x, y = selfFrame:GetPoint()
-        PulseWatchDB.windowPos = { point = point, relPoint = relPoint, x = x, y = y }
+        SocialPulseDB.windowPos = { point = point, relPoint = relPoint, x = x, y = y }
     end)
     f:Hide()
-    table.insert(UISpecialFrames, "PulseWatchMainFrame")
+    table.insert(UISpecialFrames, "SocialPulseMainFrame")
     ui.mainFrame = f
     self.mainFrame = f
     self:RegisterFontRoot(f)
@@ -1803,13 +1803,13 @@ function CP:InitUI()
     end)
     grip:SetScript("OnMouseUp", function()
         f:StopMovingOrSizing()
-        PulseWatchDB.windowSize = { w = math.floor(f:GetWidth() + 0.5), h = math.floor(f:GetHeight() + 0.5) }
+        SocialPulseDB.windowSize = { w = math.floor(f:GetWidth() + 0.5), h = math.floor(f:GetHeight() + 0.5) }
         CP:LayoutTemplateBar()
         CP:LayoutBottomTabs()
         CP:RefreshUI()
     end)
 
-    -- Top Title Bar with glowing PulseWatch wave logo
+    -- Top Title Bar with glowing SocialPulse wave logo
     ui.logoTex = f:CreateTexture(nil, "OVERLAY")
     ui.logoTex:SetSize(24, 24)
     ui.logoTex:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -9)
@@ -2144,7 +2144,7 @@ function CP:InitUI()
     ui.btnMute:SetPoint("LEFT", ui.btnPin, "RIGHT", 5, 0)
 
     ui.btnNote = self:CreateModernBtn(ui.headerBar, 42, 19, self:L("NOTE"), function()
-        local conv = CP.activeKey and PulseWatchDB.conversations[CP.activeKey]
+        local conv = CP.activeKey and SocialPulseDB.conversations[CP.activeKey]
         if not conv then return end
         CP:ShowPrompt(string.format(CP:L("NOTE_PROMPT"), conv.shortName), conv.note or "", CP:L("SAVE"), function(val)
             conv.note = val or ""
@@ -2166,7 +2166,7 @@ function CP:InitUI()
 
     ui.btnCopyLog = self:CreateModernBtn(ui.headerBar, 54, 19, self:L("COPY_LOG"), function()
         if CP.activeChannel == "whisper" then
-            local conv = CP.activeKey and PulseWatchDB.conversations[CP.activeKey]
+            local conv = CP.activeKey and SocialPulseDB.conversations[CP.activeKey]
             if not conv then return end
             local log = CP:FormatConversationExport(CP.activeKey)
             CP:ShowCopyPopup(log, CP:L("EXPORT_TITLE") .. " (" .. (conv.shortName or conv.name) .. ")", true)
@@ -2204,7 +2204,7 @@ function CP:InitUI()
     ui.headerClickBtn:SetFrameLevel(ui.headerBar:GetFrameLevel() + 1)
     ui.headerClickBtn:RegisterForClicks("RightButtonUp")
     ui.headerClickBtn:SetScript("OnEnter", function(selfBtn)
-        local conv = CP.activeKey and PulseWatchDB and PulseWatchDB.conversations[CP.activeKey]
+        local conv = CP.activeKey and SocialPulseDB and SocialPulseDB.conversations[CP.activeKey]
         if not conv or conv.isBNet or conv.isTest then return end
         GameTooltip:SetOwner(selfBtn, "ANCHOR_TOPLEFT")
         GameTooltip:SetText(conv.shortName or conv.name, 1, 1, 1)
@@ -2214,7 +2214,7 @@ function CP:InitUI()
     ui.headerClickBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
     ui.headerClickBtn:SetScript("OnClick", function(_, button)
         if button ~= "RightButton" then return end
-        local conv = CP.activeKey and PulseWatchDB and PulseWatchDB.conversations[CP.activeKey]
+        local conv = CP.activeKey and SocialPulseDB and SocialPulseDB.conversations[CP.activeKey]
         if conv and not conv.isBNet and not conv.isTest then
             GameTooltip:Hide()
             CP:ShowPlayerMenu(conv.name, conv.shortName or conv.name, true)
@@ -2320,7 +2320,7 @@ function CP:InitUI()
     ui.charCountText:SetJustifyH("RIGHT")
     self:TrackFont(ui.charCountText, 9)
 
-    ui.inputBox = CreateFrame("EditBox", "PulseWatchInputBox", ui.inputWrap)
+    ui.inputBox = CreateFrame("EditBox", "SocialPulseInputBox", ui.inputWrap)
     ui.inputBox:SetHeight(26)
     ui.inputBox:SetPoint("LEFT", ui.inputWrap, "LEFT", 8, 0)
     ui.inputBox:SetPoint("RIGHT", ui.charCountWrap, "LEFT", -4, 0)
@@ -2385,9 +2385,9 @@ function CP:InitUI()
         end
         local limit = 255
         if CP.activeChannel == "whisper" then
-            if CP.activeKey and PulseWatchDB.conversations[CP.activeKey] then
-                PulseWatchDB.conversations[CP.activeKey].draft = txt
-                if PulseWatchDB.conversations[CP.activeKey].isBNet then
+            if CP.activeKey and SocialPulseDB.conversations[CP.activeKey] then
+                SocialPulseDB.conversations[CP.activeKey].draft = txt
+                if SocialPulseDB.conversations[CP.activeKey].isBNet then
                     limit = 500
                 end
             end
@@ -2402,7 +2402,7 @@ function CP:InitUI()
     ui.inputPlaceholder:SetTextColor(0.48, 0.54, 0.64)
     self:TrackFont(ui.inputPlaceholder, 10)
 
-    -- Shift-click Item/Spell/Quest/Profession link insertion into PulseWatch main, toast, or pop-out input boxes
+    -- Shift-click Item/Spell/Quest/Profession link insertion into SocialPulse main, toast, or pop-out input boxes
     -- Supports Classic Era, WoW Forever (1.60.1), and Retail (11.x / 12.x ChatFrameUtil.InsertLink)
     local lastInsertedLink, lastInsertedTime = nil, 0
     function CP:GetFocusedInputBox()
@@ -2439,7 +2439,7 @@ function CP:InitUI()
 
         box:Insert(str)
 
-        -- Prevent Blizzard's StackSplitFrame from popping up over stacked bag items when linking into PulseWatch
+        -- Prevent Blizzard's StackSplitFrame from popping up over stacked bag items when linking into SocialPulse
         if StackSplitFrame then
             if StackSplitFrame:IsShown() then
                 pcall(StackSplitFrame.Hide, StackSplitFrame)
@@ -2483,7 +2483,7 @@ function CP:InitUI()
     end
 
     -- Message Scroll Frame + Sleek Modern Vertical Scrollbar
-    ui.msgScroll = CreateFrame("ScrollFrame", "PulseWatchMsgScroll", ui.chatPane, "BackdropTemplate")
+    ui.msgScroll = CreateFrame("ScrollFrame", "SocialPulseMsgScroll", ui.chatPane, "BackdropTemplate")
     ui.msgScroll:SetPoint("TOPLEFT", ui.headerBar, "BOTTOMLEFT", 0, -6)
     ui.msgScroll:SetPoint("BOTTOMRIGHT", ui.inputWrap, "TOPRIGHT", -10, 8)
     ui.msgScroll:EnableMouseWheel(true)
@@ -2498,7 +2498,7 @@ function CP:InitUI()
         UpdateScrollBottomIndicator()
     end)
 
-    ui.msgScrollBar = CreateFrame("Slider", "PulseWatchMsgScrollBar", ui.chatPane)
+    ui.msgScrollBar = CreateFrame("Slider", "SocialPulseMsgScrollBar", ui.chatPane)
     ui.msgScrollBar:SetOrientation("VERTICAL")
     ui.msgScrollBar:SetWidth(6)
     ui.msgScrollBar:SetPoint("TOPRIGHT", ui.headerBar, "BOTTOMRIGHT", -1, -8)
@@ -2749,7 +2749,7 @@ end
 
 local function RenderPopoutMessages(pf)
     if not pf or not pf._cpKey then return end
-    local conv = PulseWatchDB and PulseWatchDB.conversations and PulseWatchDB.conversations[pf._cpKey]
+    local conv = SocialPulseDB and SocialPulseDB.conversations and SocialPulseDB.conversations[pf._cpKey]
     if not conv then
         pf:Hide()
         return
@@ -2903,14 +2903,14 @@ end
 
 local function CreatePopoutFrame(key)
     popoutCounter = popoutCounter + 1
-    local fname = "PulseWatchPopoutFrame" .. tostring(popoutCounter)
+    local fname = "SocialPulsePopoutFrame" .. tostring(popoutCounter)
     local pf = CreateFrame("Frame", fname, UIParent, "BackdropTemplate")
-    local initW = (PulseWatchDB and PulseWatchDB.popoutSize and PulseWatchDB.popoutSize.w) or 360
-    local initH = (PulseWatchDB and PulseWatchDB.popoutSize and PulseWatchDB.popoutSize.h) or 308
+    local initW = (SocialPulseDB and SocialPulseDB.popoutSize and SocialPulseDB.popoutSize.w) or 360
+    local initH = (SocialPulseDB and SocialPulseDB.popoutSize and SocialPulseDB.popoutSize.h) or 308
     pf:SetSize(initW, initH)
     local offset = ((popoutCounter - 1) % 4) * 26
-    if PulseWatchDB and PulseWatchDB.popoutPos then
-        local p = PulseWatchDB.popoutPos
+    if SocialPulseDB and SocialPulseDB.popoutPos then
+        local p = SocialPulseDB.popoutPos
         pf:SetPoint(p.point or "CENTER", UIParent, p.relPoint or "CENTER", (p.x or 140) + offset, (p.y or 40) - offset)
     else
         pf:SetPoint("CENTER", UIParent, "CENTER", 140 + offset, 40 - offset)
@@ -2932,8 +2932,8 @@ local function CreatePopoutFrame(key)
     pf:SetScript("OnDragStop", function(selfFrame)
         selfFrame:StopMovingOrSizing()
         local point, _, relPoint, x, y = selfFrame:GetPoint()
-        if PulseWatchDB then
-            PulseWatchDB.popoutPos = { point = point, relPoint = relPoint, x = x, y = y }
+        if SocialPulseDB then
+            SocialPulseDB.popoutPos = { point = point, relPoint = relPoint, x = x, y = y }
         end
     end)
     pf._cpKey = key
@@ -2955,8 +2955,8 @@ local function CreatePopoutFrame(key)
     grip:SetScript("OnMouseDown", function() pf:StartSizing("BOTTOMRIGHT") end)
     grip:SetScript("OnMouseUp", function()
         pf:StopMovingOrSizing()
-        if PulseWatchDB then
-            PulseWatchDB.popoutSize = { w = math.floor(pf:GetWidth() + 0.5), h = math.floor(pf:GetHeight() + 0.5) }
+        if SocialPulseDB then
+            SocialPulseDB.popoutSize = { w = math.floor(pf:GetWidth() + 0.5), h = math.floor(pf:GetHeight() + 0.5) }
         end
         LayoutPopoutActions(pf)
         RenderPopoutMessages(pf)
@@ -3013,12 +3013,12 @@ local function CreatePopoutFrame(key)
     pf.headerClickBtn:SetScript("OnDragStop", function()
         pf:StopMovingOrSizing()
         local point, _, relPoint, x, y = pf:GetPoint()
-        if PulseWatchDB then
-            PulseWatchDB.popoutPos = { point = point, relPoint = relPoint, x = x, y = y }
+        if SocialPulseDB then
+            SocialPulseDB.popoutPos = { point = point, relPoint = relPoint, x = x, y = y }
         end
     end)
     pf.headerClickBtn:SetScript("OnEnter", function(selfBtn)
-        local conv = pf._cpKey and PulseWatchDB and PulseWatchDB.conversations[pf._cpKey]
+        local conv = pf._cpKey and SocialPulseDB and SocialPulseDB.conversations[pf._cpKey]
         if not conv or conv.isBNet or conv.isTest then return end
         GameTooltip:SetOwner(selfBtn, "ANCHOR_TOPLEFT")
         GameTooltip:SetText(conv.shortName or conv.name, 1, 1, 1)
@@ -3028,7 +3028,7 @@ local function CreatePopoutFrame(key)
     pf.headerClickBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
     pf.headerClickBtn:SetScript("OnClick", function(_, button)
         if button ~= "RightButton" then return end
-        local conv = pf._cpKey and PulseWatchDB and PulseWatchDB.conversations[pf._cpKey]
+        local conv = pf._cpKey and SocialPulseDB and SocialPulseDB.conversations[pf._cpKey]
         if conv and not conv.isBNet and not conv.isTest then
             GameTooltip:Hide()
             CP:ShowPlayerMenu(conv.name, conv.shortName or conv.name, true)
@@ -3052,7 +3052,7 @@ local function CreatePopoutFrame(key)
     CP:TrackFont(pf.btnTrade.label, 9)
 
     pf.btnNote = CP:CreateModernBtn(pf, 38, 18, CP:L("NOTE"), function()
-        local conv = pf._cpKey and PulseWatchDB.conversations[pf._cpKey]
+        local conv = pf._cpKey and SocialPulseDB.conversations[pf._cpKey]
         if not conv then return end
         CP:ShowPrompt(string.format(CP:L("NOTE_PROMPT"), conv.shortName), conv.note or "", CP:L("SAVE"), function(val)
             conv.note = val or ""
@@ -3063,7 +3063,7 @@ local function CreatePopoutFrame(key)
     CP:TrackFont(pf.btnNote.label, 9)
 
     pf.btnCopy = CP:CreateModernBtn(pf, 54, 18, CP:L("COPY_LOG"), function()
-        local conv = pf._cpKey and PulseWatchDB.conversations[pf._cpKey]
+        local conv = pf._cpKey and SocialPulseDB.conversations[pf._cpKey]
         if not conv then return end
         local log = CP:FormatConversationExport(pf._cpKey)
         CP:ShowCopyPopup(log, CP:L("EXPORT_TITLE") .. " (" .. (conv.shortName or conv.name) .. ")", true)
@@ -3204,7 +3204,7 @@ local function CreatePopoutFrame(key)
         if not pf._navHist then
             pf._histIdx = nil
         end
-        local conv = PulseWatchDB and PulseWatchDB.conversations and PulseWatchDB.conversations[pf._cpKey]
+        local conv = SocialPulseDB and SocialPulseDB.conversations and SocialPulseDB.conversations[pf._cpKey]
         if conv then conv.draft = txt end
         local lim = (conv and conv.isBNet) and 500 or 255
         UpdateCharCounterDisplay(txt, pf.charText, pf.charWrap, lim)
@@ -3291,7 +3291,7 @@ local function CreatePopoutFrame(key)
 end
 
 function CP:PopOutConversation(key, focusInput)
-    if not key or not PulseWatchDB or not PulseWatchDB.conversations[key] then return end
+    if not key or not SocialPulseDB or not SocialPulseDB.conversations[key] then return end
     local pf = ui.popoutFrames[key]
     if not pf then
         pf = CreatePopoutFrame(key)
@@ -3357,7 +3357,7 @@ function CP:ApplyPopoutsTheme()
     for _, pf in pairs(ui.popoutFrames) do
         if pf then
             self:ApplyFrameTheme(pf, true)
-            pf:SetScale((PulseWatchDB and PulseWatchDB.scale) or 1.0)
+            pf:SetScale((SocialPulseDB and SocialPulseDB.scale) or 1.0)
             if pf.divider then
                 pf.divider:SetVertexColor(t.accent[1], t.accent[2], t.accent[3], bOff and 0.12 or 0.45)
             end

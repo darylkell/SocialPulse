@@ -1,6 +1,6 @@
 local _, CP = ...
 
--- Ultra-Compact Draggable Floating Unread Widget for PulseWatch
+-- Ultra-Compact Draggable Floating Unread Widget for SocialPulse
 -- Idle (0 unread): tiny 28x28 icon button (zero clutter).
 -- Unread (> 0): dynamically expands to fit sender name + unread badge with a subtle theme border pulse.
 
@@ -20,7 +20,7 @@ local function IsWidgetOnRightHalf(f)
     if cx then
         return cx > (sw * 0.5)
     end
-    local p = PulseWatchDB and PulseWatchDB.widgetPos
+    local p = SocialPulseDB and SocialPulseDB.widgetPos
     if p and p.point and string.find(p.point, "RIGHT") then
         return true
     end
@@ -39,20 +39,20 @@ local function LockWidgetAnchor(f, saveToDB)
     f:ClearAllPoints()
     if expandLeft then
         f:SetPoint("RIGHT", UIParent, "BOTTOMLEFT", right, cy)
-        if saveToDB and PulseWatchDB then
-            PulseWatchDB.widgetPos = { point = "RIGHT", relPoint = "BOTTOMLEFT", x = right, y = cy }
+        if saveToDB and SocialPulseDB then
+            SocialPulseDB.widgetPos = { point = "RIGHT", relPoint = "BOTTOMLEFT", x = right, y = cy }
         end
     else
         f:SetPoint("LEFT", UIParent, "BOTTOMLEFT", left, cy)
-        if saveToDB and PulseWatchDB then
-            PulseWatchDB.widgetPos = { point = "LEFT", relPoint = "BOTTOMLEFT", x = left, y = cy }
+        if saveToDB and SocialPulseDB then
+            SocialPulseDB.widgetPos = { point = "LEFT", relPoint = "BOTTOMLEFT", x = left, y = cy }
         end
     end
 end
 
 function CP:UpdateWidgetVisibility()
     if not widgetFrame then return end
-    if PulseWatchDB and PulseWatchDB.showWidget == false then
+    if SocialPulseDB and SocialPulseDB.showWidget == false then
         widgetFrame:Hide()
     else
         widgetFrame:Show()
@@ -69,10 +69,10 @@ function CP:ApplyWidgetTheme()
 end
 
 function CP:GetUnreadSummary()
-    if not PulseWatchDB or not PulseWatchDB.conversations then return nil, 0 end
+    if not SocialPulseDB or not SocialPulseDB.conversations then return nil, 0 end
     local best = nil
     local senderCount = 0
-    for _, conv in pairs(PulseWatchDB.conversations) do
+    for _, conv in pairs(SocialPulseDB.conversations) do
         if not conv.muted and (conv.unread or 0) > 0 then
             senderCount = senderCount + 1
             if not best or (conv.lastTime or 0) > (best.lastTime or 0) then
@@ -124,7 +124,7 @@ function CP:UpdateWidget()
         badgeFrame:Show()
 
         -- 24x24 icon at 4px inset -> center at 16px from edge (exact same center as idle 32x32 icon!)
-        iconTex:SetTexture(t.iconTex or "Interface\\AddOns\\PulseWatch\\Textures\\icon_chatpulse.tga")
+        iconTex:SetTexture(t.iconTex or "Interface\\AddOns\\SocialPulse\\Textures\\icon_chatpulse.tga")
         iconTex:SetSize(24, 24)
         iconTex:SetVertexColor(1, 1, 1, 1)
         iconTex:ClearAllPoints()
@@ -171,7 +171,7 @@ function CP:UpdateWidget()
         self:ApplyCardSkin(widgetFrame, t.bg[1] * 1.10, t.bg[2] * 1.10, t.bg[3] * 1.10, 0.84, 0, 0, 0, 0)
         widgetFrame:SetAlpha(1.0)
     else
-        -- Idle: crisp 32x32 custom PulseWatch 3D bubble directly (slightly translucent!)
+        -- Idle: crisp 32x32 custom SocialPulse 3D bubble directly (slightly translucent!)
         labelText:SetText("")
         labelText:Hide()
         badgeFrame:Hide()
@@ -183,7 +183,7 @@ function CP:UpdateWidget()
         if orbRing then orbRing:Hide() end
         if orbFill then orbFill:Hide() end
         widgetFrame:SetSize(32, 32)
-        iconTex:SetTexture(t.iconTex or "Interface\\AddOns\\PulseWatch\\Textures\\icon_chatpulse.tga")
+        iconTex:SetTexture(t.iconTex or "Interface\\AddOns\\SocialPulse\\Textures\\icon_chatpulse.tga")
         iconTex:SetSize(32, 32)
         iconTex:SetVertexColor(1, 1, 1, 1)
         iconTex:ClearAllPoints()
@@ -193,10 +193,10 @@ function CP:UpdateWidget()
 end
 
 function CP:InitWidget()
-    local f = CreateFrame("Button", "PulseWatchWidgetFrame", UIParent, "BackdropTemplate")
+    local f = CreateFrame("Button", "SocialPulseWidgetFrame", UIParent, "BackdropTemplate")
     f:SetSize(26, 26)
-    if PulseWatchDB.widgetPos then
-        local p = PulseWatchDB.widgetPos
+    if SocialPulseDB.widgetPos then
+        local p = SocialPulseDB.widgetPos
         f:SetPoint(p.point or "TOP", UIParent, p.relPoint or "TOP", p.x or 44, p.y or -120)
     else
         f:SetPoint("TOP", UIParent, "TOP", 44, -120)
@@ -220,7 +220,7 @@ function CP:InitWidget()
     orbFill:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -1.5, 1.5)
     orbFill:SetTexture(self.TEX.CIRCLE_DOT)
 
-    -- PulseWatch wave icon (clean transparent vector-style TGA, tinted to theme accent)
+    -- SocialPulse wave icon (clean transparent vector-style TGA, tinted to theme accent)
     iconTex = f:CreateTexture(nil, "ARTWORK")
     iconTex:SetSize(19, 19)
     iconTex:SetPoint("CENTER", f, "CENTER", 0, 0)
@@ -316,7 +316,7 @@ function CP:InitWidget()
     end)
 
     -- Custom sleek Roboto tooltip (theme-matched, zero clutter)
-    tipFrame = CreateFrame("Frame", "PulseWatchWidgetTip", UIParent, "BackdropTemplate")
+    tipFrame = CreateFrame("Frame", "SocialPulseWidgetTip", UIParent, "BackdropTemplate")
     tipFrame:SetFrameStrata("TOOLTIP")
     tipFrame:SetClampedToScreen(true)
     tipFrame:SetBackdrop(CP.BACKDROP_DARK)
@@ -346,7 +346,7 @@ function CP:InitWidget()
         CP:ApplyCardSkin(tipFrame, t.bg[1] * 1.25, t.bg[2] * 1.25, t.bg[3] * 1.25, 0.95, t.accent[1], t.accent[2], t.accent[3], 0.72)
 
         local unreadList = {}
-        for _, conv in pairs(PulseWatchDB.conversations or {}) do
+        for _, conv in pairs(SocialPulseDB.conversations or {}) do
             if not conv.muted and (conv.unread or 0) > 0 then
                 table.insert(unreadList, conv)
             end

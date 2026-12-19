@@ -1,11 +1,11 @@
-# PulseWatch
+# SocialPulse
 
 A modern popup chat, whisper messenger, and always-on **Friends Watchlist Overlay** for **World of Warcraft: Forever** (plus Classic Era & Retail compatibility), built on the MIT-licensed **ChatPulse** v1.1.0 by `hknylmz`.
 
 ## Key Features
 
 ### Friends Watchlist Overlay
-- **Always-on tabular overlay** styled with PulseWatch's active glassmorphic theme (`Skin.lua`), horizontally resizable (`160px`–`560px`), lockable, with optional **Transparent (hover-only chrome)** and **Fade in Combat** modes.
+- **Always-on tabular overlay** styled with SocialPulse's active glassmorphic theme (`Skin.lua`), horizontally resizable (`160px`–`560px`), lockable, with optional **Transparent (hover-only chrome)** and **Fade in Combat** modes.
 - **Flexible filtering** via the **`...`** context menu:
   - `Watchlist Only` — monitor only pinned friends/characters.
   - `Always Show Watchlist` — show all online friends *plus* watchlisted friends even when offline.
@@ -25,22 +25,22 @@ A modern popup chat, whisper messenger, and always-on **Friends Watchlist Overla
 - **One-click Notification Dismissal:** Closing (`X`) or right-clicking the auto-popup toast marks the message read; the floating bubble also includes a quick `X` (or middle-click) clear button.
 
 ## Slash Commands
-- `/pw` or `/pulsewatch` — Toggle main chat window
-- `/pw friends` (or `/pw f`) — Toggle Friends Overlay
-- `/pw watch` — Open Watchlist Picker
-- `/pw config` — Open PulseWatch Settings
-- `/pw test` — Simulate a test whisper
+- `/sp` or `/socialpulse` — Toggle main chat window
+- `/sp friends` (or `/sp f`) — Toggle Friends Overlay
+- `/sp watch` — Open Watchlist Picker
+- `/sp config` — Open SocialPulse Settings
+- `/sp test` — Simulate a test whisper
 
 ## Installation (WoW: Forever)
-1. Copy the `PulseWatch` folder into:
+1. Copy the `SocialPulse` folder into:
    ```text
-   <WoW Forever>\World of Warcraft\_forever_\Interface\AddOns\PulseWatch
+   <WoW Forever>\World of Warcraft\_forever_\Interface\AddOns\SocialPulse
    ```
    Or run the included helper script on Windows:
    ```powershell
    .\deploy.ps1
    ```
-2. Run `/reload` in-game and enable **PulseWatch** in your AddOns list.
+2. Run `/reload` in-game and enable **SocialPulse** in your AddOns list.
 
 ## License & Attribution
 Distributed under the **MIT License** — see [LICENSE](LICENSE).

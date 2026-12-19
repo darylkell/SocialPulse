@@ -1,6 +1,6 @@
 local _, CP = ...
 
--- Modern Settings Panel for PulseWatch
+-- Modern Settings Panel for SocialPulse
 -- 20-language live dropdown, 10-theme live selector, sound previewer, sliders, and combat/spam toggles.
 
 local settingsFrame
@@ -111,9 +111,9 @@ end
 
 function CP:RefreshSettingsUI()
     if not settingsFrame then return end
-    local lang = (PulseWatchDB and PulseWatchDB.language) or "enUS"
-    local themeKey = (PulseWatchDB and PulseWatchDB.theme) or "frost"
-    local soundKey = (PulseWatchDB and PulseWatchDB.soundKey) or "tell"
+    local lang = (SocialPulseDB and SocialPulseDB.language) or "enUS"
+    local themeKey = (SocialPulseDB and SocialPulseDB.theme) or "frost"
+    local soundKey = (SocialPulseDB and SocialPulseDB.soundKey) or "tell"
     local t = self:GetTheme()
 
     langBtn:SetText((self.LANGUAGE_NAMES[lang] or lang) .. "  v")
@@ -121,38 +121,38 @@ function CP:RefreshSettingsUI()
     local sInfo = self.SOUNDS[soundKey] or self.SOUNDS.tell
     soundBtn:SetText(self:L(sInfo.lkey) .. "  v")
     if pruneBtn then
-        pruneBtn:SetText(FormatPruneLabel(PulseWatchDB.autoPruneDays) .. "  v")
+        pruneBtn:SetText(FormatPruneLabel(SocialPulseDB.autoPruneDays) .. "  v")
     end
 
-    opacitySlider:SetValue(math.floor(((PulseWatchDB.alpha or 0.70) * 100) + 0.5))
-    opacityLabel:SetText(self:L("OPT_OPACITY") .. ": " .. tostring(math.floor(((PulseWatchDB.alpha or 0.70) * 100) + 0.5)) .. "%")
+    opacitySlider:SetValue(math.floor(((SocialPulseDB.alpha or 0.70) * 100) + 0.5))
+    opacityLabel:SetText(self:L("OPT_OPACITY") .. ": " .. tostring(math.floor(((SocialPulseDB.alpha or 0.70) * 100) + 0.5)) .. "%")
 
-    scaleSlider:SetValue(math.floor(((PulseWatchDB.scale or 1.0) * 100) + 0.5))
-    scaleLabel:SetText(self:L("OPT_SCALE") .. ": " .. tostring(math.floor(((PulseWatchDB.scale or 1.0) * 100) + 0.5)) .. "%")
+    scaleSlider:SetValue(math.floor(((SocialPulseDB.scale or 1.0) * 100) + 0.5))
+    scaleLabel:SetText(self:L("OPT_SCALE") .. ": " .. tostring(math.floor(((SocialPulseDB.scale or 1.0) * 100) + 0.5)) .. "%")
 
-    chkPlaySound:SetValue(PulseWatchDB.playSound ~= false)
-    chkShowToast:SetValue(PulseWatchDB.showToast ~= false)
-    chkAutoOpen:SetValue(PulseWatchDB.autoOpen == true)
-    if chkDefaultPopout then chkDefaultPopout:SetValue(PulseWatchDB.defaultPopout ~= false) end
-    if chkPopoutOnReply then chkPopoutOnReply:SetValue(PulseWatchDB.popoutOnReply ~= false) end
-    chkCombatHide:SetValue(PulseWatchDB.combatHide ~= false)
-    chkRequests:SetValue(PulseWatchDB.requestsFilter ~= false)
-    chkMinimap:SetValue(PulseWatchDB.showMinimap ~= false)
-    chkWidget:SetValue(PulseWatchDB.showWidget ~= false)
-    if chkFriendsOverlay then chkFriendsOverlay:SetValue(PulseWatchDB.showFriendsOverlay ~= false) end
-    if chkAutoInvite then chkAutoInvite:SetValue(PulseWatchDB.autoInvite == true) end
+    chkPlaySound:SetValue(SocialPulseDB.playSound ~= false)
+    chkShowToast:SetValue(SocialPulseDB.showToast ~= false)
+    chkAutoOpen:SetValue(SocialPulseDB.autoOpen == true)
+    if chkDefaultPopout then chkDefaultPopout:SetValue(SocialPulseDB.defaultPopout ~= false) end
+    if chkPopoutOnReply then chkPopoutOnReply:SetValue(SocialPulseDB.popoutOnReply ~= false) end
+    chkCombatHide:SetValue(SocialPulseDB.combatHide ~= false)
+    chkRequests:SetValue(SocialPulseDB.requestsFilter ~= false)
+    chkMinimap:SetValue(SocialPulseDB.showMinimap ~= false)
+    chkWidget:SetValue(SocialPulseDB.showWidget ~= false)
+    if chkFriendsOverlay then chkFriendsOverlay:SetValue(SocialPulseDB.showFriendsOverlay ~= false) end
+    if chkAutoInvite then chkAutoInvite:SetValue(SocialPulseDB.autoInvite == true) end
     if chkAutoInviteFriends then
-        chkAutoInviteFriends:SetValue(PulseWatchDB.autoInviteFriendsOnly ~= false)
-        chkAutoInviteFriends:SetAlpha(PulseWatchDB.autoInvite and 1.0 or 0.55)
+        chkAutoInviteFriends:SetValue(SocialPulseDB.autoInviteFriendsOnly ~= false)
+        chkAutoInviteFriends:SetAlpha(SocialPulseDB.autoInvite and 1.0 or 0.55)
     end
     if autoInviteKwBox then
         if not autoInviteKwBox:HasFocus() then
-            autoInviteKwBox:SetText(PulseWatchDB.autoInviteKeywords or "inv,123")
+            autoInviteKwBox:SetText(SocialPulseDB.autoInviteKeywords or "inv,123")
         end
-        autoInviteKwBox:SetAlpha(PulseWatchDB.autoInvite and 1.0 or 0.55)
+        autoInviteKwBox:SetAlpha(SocialPulseDB.autoInvite and 1.0 or 0.55)
     end
     if autoInviteKwLabel then
-        autoInviteKwLabel:SetAlpha(PulseWatchDB.autoInvite and 1.0 or 0.55)
+        autoInviteKwLabel:SetAlpha(SocialPulseDB.autoInvite and 1.0 or 0.55)
     end
 
     for _, cb in ipairs({ chkPlaySound, chkShowToast, chkAutoOpen, chkDefaultPopout, chkPopoutOnReply, chkCombatHide, chkRequests, chkMinimap, chkWidget, chkFriendsOverlay, chkAutoInvite, chkAutoInviteFriends }) do
@@ -226,7 +226,7 @@ function CP:ToggleSettings()
 end
 
 function CP:InitSettings()
-    local f = CreateFrame("Frame", "PulseWatchSettingsFrame", UIParent, "BackdropTemplate")
+    local f = CreateFrame("Frame", "SocialPulseSettingsFrame", UIParent, "BackdropTemplate")
     f:SetSize(386, 584)
     f:SetPoint("CENTER", UIParent, "CENTER", 20, 20)
     f:SetFrameStrata("DIALOG")
@@ -238,7 +238,7 @@ function CP:InitSettings()
     f:SetScript("OnDragStop", f.StopMovingOrSizing)
     f:SetScript("OnHide", function() CloseAllMenus(nil) end)
     f:Hide()
-    table.insert(UISpecialFrames, "PulseWatchSettingsFrame")
+    table.insert(UISpecialFrames, "SocialPulseSettingsFrame")
     settingsFrame = f
     self:RegisterFontRoot(f)
 
@@ -300,7 +300,7 @@ function CP:InitSettings()
             if code then
                 row._code = code
                 row:SetText(CP.LANGUAGE_NAMES[code] or code)
-                row._cpActive = (PulseWatchDB.language == code)
+                row._cpActive = (SocialPulseDB.language == code)
                 CP:StyleButton(row, false)
                 row:Show()
             else
@@ -369,7 +369,7 @@ function CP:InitSettings()
     local soundRows = {}
     for i, sKey in ipairs(self.SOUND_ORDER) do
         local row = self:CreateModernBtn(soundMenu, 184, 18, "", function()
-            PulseWatchDB.soundKey = sKey
+            SocialPulseDB.soundKey = sKey
             CP:PlayNotifySound(sKey)
             CP:RefreshSettingsUI()
         end)
@@ -400,7 +400,7 @@ function CP:InitSettings()
     local pruneRows = {}
     for i, days in ipairs(self.PRUNE_OPTIONS) do
         local row = self:CreateModernBtn(pruneMenu, 184, 18, "", function()
-            PulseWatchDB.autoPruneDays = days
+            SocialPulseDB.autoPruneDays = days
             pruneMenu:Hide()
             CP:RefreshSettingsUI()
             if days > 0 and CP.PruneOldConversations then
@@ -414,7 +414,7 @@ function CP:InitSettings()
     pruneMenu:SetScript("OnShow", function()
         for _, row in ipairs(pruneRows) do
             row:SetText(FormatPruneLabel(row._days))
-            row._cpActive = ((PulseWatchDB.autoPruneDays or 0) == row._days)
+            row._cpActive = ((SocialPulseDB.autoPruneDays or 0) == row._days)
             CP:StyleButton(row, false)
         end
     end)
@@ -424,8 +424,8 @@ function CP:InitSettings()
     opacityLabel:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -168)
     self:TrackFont(opacityLabel, 10)
 
-    opacitySlider = CreateCleanSlider(f, "PulseWatchOpacitySlider", 16, -184, 168, 40, 100, 2, function(val)
-        PulseWatchDB.alpha = val / 100
+    opacitySlider = CreateCleanSlider(f, "SocialPulseOpacitySlider", 16, -184, 168, 40, 100, 2, function(val)
+        SocialPulseDB.alpha = val / 100
         opacityLabel:SetText(CP:L("OPT_OPACITY") .. ": " .. tostring(math.floor(val + 0.5)) .. "%")
         CP:ApplyTheme()
     end)
@@ -434,42 +434,42 @@ function CP:InitSettings()
     scaleLabel:SetPoint("TOPLEFT", f, "TOPLEFT", 200, -168)
     self:TrackFont(scaleLabel, 10)
 
-    scaleSlider = CreateCleanSlider(f, "PulseWatchScaleSlider", 200, -184, 170, 75, 135, 5, function(val)
-        PulseWatchDB.scale = val / 100
+    scaleSlider = CreateCleanSlider(f, "SocialPulseScaleSlider", 200, -184, 170, 75, 135, 5, function(val)
+        SocialPulseDB.scale = val / 100
         scaleLabel:SetText(CP:L("OPT_SCALE") .. ": " .. tostring(math.floor(val + 0.5)) .. "%")
-        if CP.mainFrame then CP.mainFrame:SetScale(PulseWatchDB.scale) end
+        if CP.mainFrame then CP.mainFrame:SetScale(SocialPulseDB.scale) end
         if CP.ApplyPopoutsTheme then CP:ApplyPopoutsTheme() end
         if CP.ApplyFriendsOverlayTheme then CP:ApplyFriendsOverlayTheme() end
     end)
 
     -- Checkboxes
-    chkPlaySound = CreateCheckbox(f, 16, -214, function(v) PulseWatchDB.playSound = v end)
-    chkShowToast = CreateCheckbox(f, 16, -238, function(v) PulseWatchDB.showToast = v end)
-    chkAutoOpen = CreateCheckbox(f, 16, -262, function(v) PulseWatchDB.autoOpen = v end)
-    chkDefaultPopout = CreateCheckbox(f, 16, -286, function(v) PulseWatchDB.defaultPopout = v end)
-    chkPopoutOnReply = CreateCheckbox(f, 16, -310, function(v) PulseWatchDB.popoutOnReply = v end)
-    chkCombatHide = CreateCheckbox(f, 16, -334, function(v) PulseWatchDB.combatHide = v end)
-    chkRequests = CreateCheckbox(f, 16, -358, function(v) PulseWatchDB.requestsFilter = v end)
+    chkPlaySound = CreateCheckbox(f, 16, -214, function(v) SocialPulseDB.playSound = v end)
+    chkShowToast = CreateCheckbox(f, 16, -238, function(v) SocialPulseDB.showToast = v end)
+    chkAutoOpen = CreateCheckbox(f, 16, -262, function(v) SocialPulseDB.autoOpen = v end)
+    chkDefaultPopout = CreateCheckbox(f, 16, -286, function(v) SocialPulseDB.defaultPopout = v end)
+    chkPopoutOnReply = CreateCheckbox(f, 16, -310, function(v) SocialPulseDB.popoutOnReply = v end)
+    chkCombatHide = CreateCheckbox(f, 16, -334, function(v) SocialPulseDB.combatHide = v end)
+    chkRequests = CreateCheckbox(f, 16, -358, function(v) SocialPulseDB.requestsFilter = v end)
     chkMinimap = CreateCheckbox(f, 16, -382, function(v)
-        PulseWatchDB.showMinimap = v
+        SocialPulseDB.showMinimap = v
         if CP.UpdateMinimapVisibility then CP:UpdateMinimapVisibility() end
     end)
     chkWidget = CreateCheckbox(f, 16, -406, function(v)
-        PulseWatchDB.showWidget = v
+        SocialPulseDB.showWidget = v
         if CP.UpdateWidgetVisibility then CP:UpdateWidgetVisibility() end
     end)
     chkFriendsOverlay = CreateCheckbox(f, 16, -430, function(v)
-        PulseWatchDB.showFriendsOverlay = v
+        SocialPulseDB.showFriendsOverlay = v
         if CP.UpdateFriendsOverlayVisibility then CP:UpdateFriendsOverlayVisibility() end
     end)
 
     -- Auto-Invite Keyword Section
     chkAutoInvite = CreateCheckbox(f, 16, -456, function(v)
-        PulseWatchDB.autoInvite = v
+        SocialPulseDB.autoInvite = v
         CP:RefreshSettingsUI()
     end)
     chkAutoInviteFriends = CreateCheckbox(f, 34, -480, function(v)
-        PulseWatchDB.autoInviteFriendsOnly = v
+        SocialPulseDB.autoInviteFriendsOnly = v
     end)
 
     autoInviteKwLabel = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -487,12 +487,12 @@ function CP:InitSettings()
     autoInviteKwBox:SetMaxLetters(100)
     autoInviteKwBox:SetScript("OnEscapePressed", function(selfBox) selfBox:ClearFocus() end)
     autoInviteKwBox:SetScript("OnEnterPressed", function(selfBox)
-        PulseWatchDB.autoInviteKeywords = selfBox:GetText() or ""
+        SocialPulseDB.autoInviteKeywords = selfBox:GetText() or ""
         selfBox:ClearFocus()
     end)
     autoInviteKwBox:SetScript("OnTextChanged", function(selfBox)
-        if PulseWatchDB then
-            PulseWatchDB.autoInviteKeywords = selfBox:GetText() or ""
+        if SocialPulseDB then
+            SocialPulseDB.autoInviteKeywords = selfBox:GetText() or ""
         end
     end)
 

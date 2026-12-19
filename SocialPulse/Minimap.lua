@@ -1,6 +1,6 @@
 local _, CP = ...
 
--- Zero-dependency draggable Minimap button with live unread badge for PulseWatch
+-- Zero-dependency draggable Minimap button with live unread badge for SocialPulse
 
 local minimapBtn, minimapIcon
 local badgeFrame, badgeText
@@ -16,7 +16,7 @@ end
 
 function CP:UpdateMinimapVisibility()
     if not minimapBtn then return end
-    if PulseWatchDB and PulseWatchDB.showMinimap == false then
+    if SocialPulseDB and SocialPulseDB.showMinimap == false then
         minimapBtn:Hide()
     else
         minimapBtn:Show()
@@ -39,13 +39,13 @@ end
 function CP:ApplyMinimapTheme()
     if not minimapIcon then return end
     local t = self:GetTheme()
-    minimapIcon:SetTexture(t.iconTex or "Interface\\AddOns\\PulseWatch\\Textures\\icon_chatpulse.tga")
+    minimapIcon:SetTexture(t.iconTex or "Interface\\AddOns\\SocialPulse\\Textures\\icon_chatpulse.tga")
 end
 
 function CP:InitMinimap()
     if not Minimap then return end
 
-    local btn = CreateFrame("Button", "PulseWatchMinimapButton", Minimap)
+    local btn = CreateFrame("Button", "SocialPulseMinimapButton", Minimap)
     minimapBtn = btn
     btn:SetSize(31, 31)
     btn:SetFrameStrata("MEDIUM")
@@ -55,7 +55,7 @@ function CP:InitMinimap()
 
     local icon = btn:CreateTexture(nil, "BACKGROUND")
     local t = self:GetTheme()
-    icon:SetTexture(t.iconTex or "Interface\\AddOns\\PulseWatch\\Textures\\icon_chatpulse.tga")
+    icon:SetTexture(t.iconTex or "Interface\\AddOns\\SocialPulse\\Textures\\icon_chatpulse.tga")
     icon:SetSize(22, 22)
     icon:SetPoint("CENTER", btn, "CENTER", 0, 1)
     minimapIcon = icon
@@ -80,7 +80,7 @@ function CP:InitMinimap()
     CP:TrackFont(badgeText, 9)
     badgeFrame:Hide()
 
-    UpdateButtonPosition(btn, PulseWatchDB.minimapAngle or 200)
+    UpdateButtonPosition(btn, SocialPulseDB.minimapAngle or 200)
 
     btn:SetScript("OnDragStart", function(selfBtn)
         selfBtn:SetScript("OnUpdate", function(b)
@@ -89,7 +89,7 @@ function CP:InitMinimap()
             local scale = Minimap:GetEffectiveScale()
             cx, cy = cx / scale, cy / scale
             local angle = math.deg(math.atan2(cy - my, cx - mx))
-            PulseWatchDB.minimapAngle = angle
+            SocialPulseDB.minimapAngle = angle
             UpdateButtonPosition(b, angle)
         end)
     end)
@@ -108,7 +108,7 @@ function CP:InitMinimap()
 
     btn:SetScript("OnEnter", function(selfBtn)
         GameTooltip:SetOwner(selfBtn, "ANCHOR_LEFT")
-        GameTooltip:AddLine("|cff38BDF8PulseWatch|r v" .. CP.Version)
+        GameTooltip:AddLine("|cff38BDF8SocialPulse|r v" .. CP.Version)
         GameTooltip:AddDoubleLine(CP:L("UNREAD_COUNT") .. ":", tostring(CP:GetTotalUnread()))
         GameTooltip:AddLine(" ")
         GameTooltip:AddLine("|cff00FF00" .. CP:L("LEFT_CLICK") .. ":|r " .. CP:L("TIP_OPEN"))
