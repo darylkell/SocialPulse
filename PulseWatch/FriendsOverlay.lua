@@ -550,7 +550,6 @@ local function ApplyChromeVisibility(showChrome)
     local a = showChrome and 1 or 0
     if fo.title then fo.title:SetAlpha(a) end
     if fo.pickBtn then fo.pickBtn:SetAlpha(a) end
-    if fo.closeBtn then fo.closeBtn:SetAlpha(a) end
 end
 
 local function OnOverlayUpdate(self, elapsed)
@@ -1220,15 +1219,10 @@ function CP:InitFriendsOverlay()
     fo.title:SetJustifyH("LEFT")
     self:TrackFont(fo.title, 11)
 
-    fo.closeBtn = self:CreateModernBtn(f, 18, 18, "X", function()
-        CP:ToggleFriendsOverlay()
-    end)
-    fo.closeBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -6, -4)
-
     fo.pickBtn = self:CreateModernBtn(f, 44, 18, "List", function()
         CP:ToggleFriendsPicker()
     end)
-    fo.pickBtn:SetPoint("RIGHT", fo.closeBtn, "LEFT", -4, 0)
+    fo.pickBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -6, -4)
 
     fo.divider = self:CreateGlowDivider(f)
     fo.divider:SetPoint("TOPLEFT", f, "TOPLEFT", 8, -HEADER_H)
