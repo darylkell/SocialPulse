@@ -641,8 +641,14 @@ local function CreateRow(i)
     r:SetPoint("TOPRIGHT", fo.frame, "TOPRIGHT", -6, -HEADER_H - 4 - (i - 1) * ROW_H)
     r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 
+    -- Subtle zebra stripe for tabular readability
+    r.zebraBg = r:CreateTexture(nil, "BACKGROUND", nil, -2)
+    r.zebraBg:SetAllPoints()
+    r.zebraBg:SetColorTexture(1, 1, 1, 0.035)
+    r.zebraBg:Hide()
+
     -- Unread red glow + left accent bar
-    r.unreadBg = r:CreateTexture(nil, "BACKGROUND")
+    r.unreadBg = r:CreateTexture(nil, "BACKGROUND", nil, -1)
     r.unreadBg:SetAllPoints()
     r.unreadBg:SetColorTexture(0.92, 0.14, 0.18, 0.34)
     r.unreadBg:Hide()
@@ -701,17 +707,19 @@ local function CreateRow(i)
 
     r.name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     r.name:SetPoint("LEFT", r.status, "RIGHT", 5, 0)
-    r.name:SetWidth(94)
     r.name:SetJustifyH("LEFT")
     r.name:SetWordWrap(false)
     CP:TrackFont(r.name, 11)
 
-    r.sub = r:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    r.sub:SetPoint("LEFT", r.name, "RIGHT", 4, 0)
-    r.sub:SetPoint("RIGHT", r, "RIGHT", -6, 0)
-    r.sub:SetJustifyH("LEFT")
-    r.sub:SetWordWrap(false)
-    CP:TrackFont(r.sub, 10)
+    r.char = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.char:SetJustifyH("LEFT")
+    r.char:SetWordWrap(false)
+    CP:TrackFont(r.char, 10)
+
+    r.zone = r:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    r.zone:SetJustifyH("RIGHT")
+    r.zone:SetWordWrap(false)
+    CP:TrackFont(r.zone, 10)
 
     r:SetScript("OnEnter", ShowRowTooltip)
     r:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -744,29 +752,28 @@ local function FormatDisplayName(db, e)
     return e.name
 end
 
-local function FormatSubtext(db, e)
-    local anySub = db.showChar or db.showLevel or db.showZone
-    if not anySub then return "" end
-    if not e.online then return "Offline" end
-    if not e.inGame then
-        return db.showZone and (e.presence or "Battle.net") or ""
-    end
-
+local function FormatCharCol(db, e)
+    if not e.online or not e.inGame then return "" end
     local charPart = (e.isBNet and db.showChar) and e.charName or nil
     local lvlPart = (db.showLevel and e.level) and tostring(e.level) or nil
-    local zonePart = (db.showZone and e.zone) and e.zone or nil
-
-    local head = nil
     if charPart and lvlPart then
-        head = charPart .. " " .. lvlPart
-    else
-        head = charPart or lvlPart
+        return charPart .. " |cff788496(" .. lvlPart .. ")|r"
+    elseif charPart then
+        return charPart
+    elseif lvlPart then
+        return "|cff788496Lv " .. lvlPart .. "|r"
     end
+    return ""
+end
 
-    if head and zonePart then
-        return head .. " - " .. zonePart
+local function FormatZoneCol(db, e)
+    if not db.showZone then
+        if not e.online and (db.showChar or db.showLevel) then return "Offline" end
+        return ""
     end
-    return head or zonePart or ""
+    if not e.online then return "Offline" end
+    if not e.inGame then return e.presence or "Battle.net" end
+    return e.zone or ""
 end
 
 local function RenderOverlay()
@@ -774,13 +781,14 @@ local function RenderOverlay()
     local db = GetDB()
     if not db then return end
 
-    local showSub = (db.showChar or db.showLevel or db.showZone) and true or false
-    local targetW = db.width or (showSub and WIDTH or COMPACT_WIDTH)
+    local showCharCol = (db.showChar or db.showLevel) and true or false
+    local showZoneCol = db.showZone and true or false
+    local showAnyDetail = showCharCol or showZoneCol
+    local targetW = db.width or (showAnyDetail and WIDTH or COMPACT_WIDTH)
     if not fo.isResizing then
         fo.frame:SetWidth(targetW)
     end
     local curW = fo.frame:GetWidth() or targetW
-    local nameColW = math.min(132, math.max(82, math.floor(curW * 0.34)))
 
     wipe(visibleEntries)
     for _, e in ipairs(entries) do
@@ -807,6 +815,11 @@ local function RenderOverlay()
         fo.empty:SetText(db.watchlistOnly and "No watched friends online." or "No friends online.")
     end
 
+    -- Pass 1: populate text & measure natural column widths so columns align tightly with zero dead space
+    local anyClassIcon = false
+    local maxNameW = 0
+    local maxCharW = 0
+
     for i = 1, math.max(visible, #rows) do
         local e = (i <= visible) and visibleEntries[i + scrollOffset] or nil
         if e then
@@ -827,14 +840,16 @@ local function RenderOverlay()
             if tc then
                 r.classIcon:SetTexCoord(tc[1] + 0.02, tc[2] - 0.02, tc[3] + 0.02, tc[4] - 0.02)
                 r.classIcon:Show()
+                anyClassIcon = true
             else
                 r.classIcon:Hide()
             end
 
-            r.name:ClearAllPoints()
-            r.name:SetPoint("LEFT", r.status, "RIGHT", tc and 20 or 5, 0)
             local starPrefix = (not db.watchlistOnly and db.watchlist[e.key]) and STAR_ICON or ""
+            r.name:SetWidth(0)
             r.name:SetText(starPrefix .. FormatDisplayName(db, e))
+            local nw = r.name:GetStringWidth() or 0
+            if nw > maxNameW then maxNameW = nw end
 
             if not e.online then
                 r.name:SetTextColor(0.50, 0.54, 0.62)
@@ -847,57 +862,97 @@ local function RenderOverlay()
                 r.name:SetTextColor(0.95, 0.96, 0.98)
             end
 
-            local subText = FormatSubtext(db, e)
-            r.sub:SetText(subText)
+            local charText = showCharCol and FormatCharCol(db, e) or ""
+            r.char:SetWidth(0)
+            r.char:SetText(charText)
+            local cw = r.char:GetStringWidth() or 0
+            if cw > maxCharW then maxCharW = cw end
             if e.hiddenOnline then
-                r.sub:SetTextColor(1.0, 0.68, 0.22)
-            elseif e.online then
-                r.sub:SetTextColor(0.62, 0.68, 0.78)
+                r.char:SetTextColor(1.0, 0.68, 0.22)
             else
-                r.sub:SetTextColor(0.42, 0.45, 0.52)
+                r.char:SetTextColor(0.80, 0.85, 0.92)
             end
 
-            r.sub:ClearAllPoints()
-            if showSub then
-                r.name:SetWidth(nameColW)
-                r.sub:Show()
-                r.sub:SetPoint("LEFT", r.name, "RIGHT", 4, 0)
-                if e.unread > 0 then
-                    r.unreadBg:Show()
-                    r.unreadBorder:Show()
-                    r.ackBtn:Show()
-                    r.badge:SetText("|cffFF5A5A" .. tostring(e.unread) .. "|r")
-                    r.sub:SetPoint("RIGHT", r.badge, "LEFT", -4, 0)
-                else
-                    r.unreadBg:Hide()
-                    r.unreadBorder:Hide()
-                    r.ackBtn:Hide()
-                    r.badge:SetText("")
-                    r.sub:SetPoint("RIGHT", r, "RIGHT", -5, 0)
-                end
+            local zoneText = FormatZoneCol(db, e)
+            r.zone:SetText(zoneText)
+            if e.hiddenOnline then
+                r.zone:SetTextColor(1.0, 0.68, 0.22)
+            elseif e.online then
+                r.zone:SetTextColor(0.56, 0.63, 0.74)
             else
-                r.sub:Hide()
-                r.name:SetWidth(0)
-                if e.unread > 0 then
-                    r.unreadBg:Show()
-                    r.unreadBorder:Show()
-                    r.ackBtn:Show()
-                    r.badge:SetText("|cffFF5A5A" .. tostring(e.unread) .. "|r")
-                    r.name:SetPoint("RIGHT", r.badge, "LEFT", -4, 0)
-                else
-                    r.unreadBg:Hide()
-                    r.unreadBorder:Hide()
-                    r.ackBtn:Hide()
-                    r.badge:SetText("")
-                    r.name:SetPoint("RIGHT", r, "RIGHT", -5, 0)
-                end
+                r.zone:SetTextColor(0.42, 0.45, 0.52)
             end
 
             r:Show()
-            if GameTooltip:IsOwned(r) then ShowRowTooltip(r) end
         elseif rows[i] then
             rows[i].entry = nil
             rows[i]:Hide()
+        end
+    end
+
+    -- Pass 2: apply tight aligned column anchors
+    local nameLeftPad = anyClassIcon and 20 or 5
+    local usableW = math.max(120, curW - 12 - 18 - nameLeftPad)
+    local nameColW = math.min(math.floor(usableW * 0.42), math.max(36, math.ceil(maxNameW) + 2))
+    local hasCharData = showCharCol and maxCharW > 0
+    local charColW = hasCharData and math.min(math.floor(usableW * 0.42), math.ceil(maxCharW) + 2) or 0
+
+    for i = 1, visible do
+        local r = rows[i]
+        local e = r and r.entry
+        if r and e then
+            local hasUnread = e.unread > 0
+            r.zebraBg:SetShown((not hasUnread) and (i % 2 == 0))
+
+            if hasUnread then
+                r.unreadBg:Show()
+                r.unreadBorder:Show()
+                r.ackBtn:Show()
+                r.badge:SetText("|cffFF5A5A" .. tostring(e.unread) .. "|r")
+            else
+                r.unreadBg:Hide()
+                r.unreadBorder:Hide()
+                r.ackBtn:Hide()
+                r.badge:SetText("")
+            end
+
+            local rightAnchor = hasUnread and r.badge or r
+            local rightEdge = hasUnread and "LEFT" or "RIGHT"
+            local rightOff = hasUnread and -5 or -5
+
+            r.name:ClearAllPoints()
+            r.name:SetPoint("LEFT", r.status, "RIGHT", nameLeftPad, 0)
+            r.char:ClearAllPoints()
+            r.zone:ClearAllPoints()
+
+            if not showAnyDetail then
+                r.name:SetWidth(0)
+                r.name:SetPoint("RIGHT", rightAnchor, rightEdge, rightOff, 0)
+                r.char:Hide()
+                r.zone:Hide()
+            elseif hasCharData and showZoneCol then
+                r.name:SetWidth(nameColW)
+                r.char:Show()
+                r.char:SetPoint("LEFT", r.name, "RIGHT", 10, 0)
+                r.char:SetWidth(charColW)
+                r.zone:Show()
+                r.zone:SetPoint("LEFT", r.char, "RIGHT", 8, 0)
+                r.zone:SetPoint("RIGHT", rightAnchor, rightEdge, rightOff, 0)
+            elseif hasCharData then
+                r.name:SetWidth(nameColW)
+                r.char:Show()
+                r.char:SetPoint("LEFT", r.name, "RIGHT", 10, 0)
+                r.char:SetPoint("RIGHT", rightAnchor, rightEdge, rightOff, 0)
+                r.zone:Hide()
+            else
+                r.name:SetWidth(nameColW)
+                r.char:Hide()
+                r.zone:Show()
+                r.zone:SetPoint("LEFT", r.name, "RIGHT", 10, 0)
+                r.zone:SetPoint("RIGHT", rightAnchor, rightEdge, rightOff, 0)
+            end
+
+            if GameTooltip:IsOwned(r) then ShowRowTooltip(r) end
         end
     end
 
