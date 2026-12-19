@@ -2466,6 +2466,161 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
     end
 end)
 
+-- Demo Party / Raid / Guild History (/sp demo & /sp cleardemo)
+function CP:ClearDemoHistory(silent)
+    local removed = 0
+    for _, cid in ipairs({ "party", "raid" }) do
+        local list = self:GetSessionList(cid)
+        for i = #list, 1, -1 do
+            if list[i] and list[i].isDemo then
+                if self.activeSessionId[cid] == list[i].id then
+                    self.activeSessionId[cid] = nil
+                end
+                table.remove(list, i)
+                removed = removed + 1
+            end
+        end
+        if not self.activeSessionId[cid] and list[1] then
+            self.activeSessionId[cid] = list[1].id
+        end
+    end
+    local gch = self.channels and self.channels.guild
+    if gch and gch.messages then
+        for i = #gch.messages, 1, -1 do
+            if gch.messages[i] and gch.messages[i].isDemo then
+                table.remove(gch.messages, i)
+                removed = removed + 1
+            end
+        end
+    end
+    if not silent then
+        if self.RefreshUI then self:RefreshUI() end
+        if removed > 0 then
+            self:Print("|cff22D3EE[SocialPulse]|r Cleared demo history.")
+        else
+            self:Print("|cff22D3EE[SocialPulse]|r No demo history found.")
+        end
+    end
+end
+
+function CP:LoadDemoHistory()
+    self:ClearDemoHistory(true)
+    local now = time()
+    local me = (UnitName and UnitName("player")) or "You"
+    local function mkMsg(offsetSec, dir, sender, classFile, zone, text, tag)
+        return {
+            dir = dir,
+            text = text,
+            time = now - offsetSec,
+            sender = (dir == "out") and me or sender,
+            fullSender = (dir == "out") and me or sender,
+            classFile = classFile,
+            tag = tag,
+            zone = zone,
+            isDemo = true,
+        }
+    end
+
+    local partyList = self:GetSessionList("party")
+    local demoParty = {
+        {
+            id = "demo:party:1", chanId = "party", isDemo = true,
+            startedAt = now - 7800, lastTime = now - 6900,
+            zone = "The Deadmines", inInstance = true, active = false, pinned = false, unread = 0,
+            members = { "Borin", "Kaelen", "Lyra", "Mira" },
+            messages = {
+                mkMsg(7800, "in",  "Kaelen", "WARRIOR", "Westfall",      "Everyone ready? Heading down into the mines now.", "L"),
+                mkMsg(7720, "in",  "Mira",   "PRIEST",  "Moonbrook",     "Right behind you, grabbing water real quick."),
+                mkMsg(7640, "out", me,       nil,       "Westfall",      "Omw, just passing Sentinel Hill."),
+                mkMsg(7380, "in",  "Borin",  "MAGE",    "The Deadmines", "Sheep on moon, sap on star for this patrol."),
+                mkMsg(7120, "in",  "Lyra",   "ROGUE",   "The Deadmines", "VanCleef down! Grats on the chest drop."),
+                mkMsg(6900, "out", me,       nil,       "The Deadmines", "Smooth run, thanks all!"),
+            },
+        },
+        {
+            id = "demo:party:2", chanId = "party", isDemo = true,
+            startedAt = now - 91200, lastTime = now - 89400,
+            zone = "Scarlet Monastery", inInstance = true, active = false, pinned = true, unread = 0,
+            members = { "Rorek", "Sylvie", "Thane" },
+            messages = {
+                mkMsg(91200, "in",  "Thane",  "PALADIN", "Tirisfal Glades",   "Doing Armory + Cathedral back-to-back.", "L"),
+                mkMsg(90800, "in",  "Sylvie", "HUNTER",  "Scarlet Monastery", "Watch the patrolling hounds near the courtyard."),
+                mkMsg(90200, "out", me,       nil,       "Scarlet Monastery", "Got interrupts covered on Whitemane."),
+                mkMsg(89700, "in",  "Rorek",  "WARLOCK", "Scarlet Monastery", "Healthstones down, pull when ready."),
+                mkMsg(89400, "in",  "Thane",  "PALADIN", "Scarlet Monastery", "Clean kill! Pinning this one for the loot list."),
+            },
+        },
+        {
+            id = "demo:party:3", chanId = "party", isDemo = true,
+            startedAt = now - 259800, lastTime = now - 259200,
+            zone = "Elwynn Forest", inInstance = false, active = false, pinned = false, unread = 0,
+            members = { "Dax", "Fenn" },
+            messages = {
+                mkMsg(259800, "in",  "Dax",  "DRUID",   "Elwynn Forest", "Hogger just spawned by the gnoll camp!"),
+                mkMsg(259500, "out", me,     nil,       "Goldshire",     "Running west from Goldshire now, hold a sec."),
+                mkMsg(259200, "in",  "Fenn", "SHAMAN",  "Elwynn Forest", "Nice, quest done!"),
+            },
+        },
+    }
+    for i = #demoParty, 1, -1 do
+        table.insert(partyList, 1, demoParty[i])
+    end
+
+    local raidList = self:GetSessionList("raid")
+    local demoRaid = {
+        {
+            id = "demo:raid:1", chanId = "raid", isDemo = true,
+            startedAt = now - 66000, lastTime = now - 64200,
+            zone = "Molten Core", inInstance = true, active = false, pinned = false, unread = 0,
+            members = { "Aelira", "Gromm", "Korin", "Nessa", "Talia", "Varg" },
+            messages = {
+                mkMsg(66000, "in",  "Varg",   "WARRIOR", "Blackrock Mountain", "Summons at the window, buffs in 2 mins.", "L"),
+                mkMsg(65600, "in",  "Aelira", "PRIEST",  "Molten Core",        "Fortitude & Spirit up on groups 1-4."),
+                mkMsg(65100, "in",  "Varg",   "WARRIOR", "Molten Core",        "Living Bomb on melee — run out to star!", "RW"),
+                mkMsg(64700, "in",  "Gromm",  "MAGE",    "Molten Core",        "Decursing raid now."),
+                mkMsg(64200, "out", me,       nil,       "Molten Core",        "GG Baron Geddon down!"),
+            },
+        },
+        {
+            id = "demo:raid:2", chanId = "raid", isDemo = true,
+            startedAt = now - 346800, lastTime = now - 345600,
+            zone = "Onyxia's Lair", inInstance = true, active = false, pinned = false, unread = 0,
+            members = { "Aelira", "Talia", "Varg" },
+            messages = {
+                mkMsg(346800, "in",  "Varg",  "WARRIOR", "Dustwallow Marsh", "Check your Onyxia Scale Cloak before pulling.", "L"),
+                mkMsg(346200, "in",  "Talia", "HUNTER",  "Onyxia's Lair",    "Deep Breath incoming — move to the walls!", "RW"),
+                mkMsg(345600, "out", me,      nil,       "Onyxia's Lair",    "Easy one-shot!"),
+            },
+        },
+    }
+    for i = #demoRaid, 1, -1 do
+        table.insert(raidList, 1, demoRaid[i])
+    end
+
+    local gch = self.channels and self.channels.guild
+    if gch and gch.messages then
+        local demoGuild = {
+            mkMsg(5400, "in",  "Aelira", "PRIEST",  "Stormwind City",    "Anyone up for a quick Deadmines run in 10?"),
+            mkMsg(4900, "in",  "Varg",   "WARRIOR", "Ironforge",         "Officer reminder: Molten Core signups close tonight.", "O"),
+            mkMsg(4200, "in",  "Borin",  "MAGE",    "Stranglethorn Vale", "Portals to Ironforge / Stormwind if anyone needs one."),
+            mkMsg(3600, "out", me,       nil,       "Stormwind City",    "Count me in for raid tonight!"),
+        }
+        for _, m in ipairs(demoGuild) do
+            table.insert(gch.messages, m)
+        end
+    end
+
+    self.activeChannel = "party"
+    self.activeSessionId.party = "demo:party:1"
+    self.activeSessionId.raid = "demo:raid:1"
+    if self.ShowMainWindow then
+        self:ShowMainWindow(false)
+    elseif self.RefreshUI then
+        self:RefreshUI()
+    end
+    self:Print("|cff22D3EE[SocialPulse]|r Loaded demo Party (3), Raid (2) & Guild (4) history. Run |cffFFD100/sp cleardemo|r to remove it.")
+end
+
 -- Slash Commands
 SLASH_SOCIALPULSE1 = "/socialpulse"
 SLASH_SOCIALPULSE2 = "/sp"
@@ -2486,6 +2641,10 @@ SlashCmdList["SOCIALPULSE"] = function(input)
         if CP.ToggleMutedManager then CP:ToggleMutedManager() end
     elseif cmd == "test" then
         CP:SimulateTestWhisper()
+    elseif cmd == "demo" then
+        CP:LoadDemoHistory()
+    elseif cmd == "cleardemo" then
+        CP:ClearDemoHistory()
     elseif cmd == "theme" and arg ~= "" then
         local key = string.lower(arg)
         if CP.THEMES[key] then
