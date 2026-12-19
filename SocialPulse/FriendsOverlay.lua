@@ -2044,30 +2044,48 @@ local function BuildContextMenu()
     solid:SetColorTexture(0.05, 0.07, 0.12, 0.97)
     mn.solidBg = solid
 
+    local function AttachMenuTip(btn, title, tipText)
+        if not tipText then return end
+        btn:SetScript("OnEnter", function(selfBtn)
+            GameTooltip:SetOwner(selfBtn, "ANCHOR_NONE")
+            GameTooltip:ClearAllPoints()
+            local cx = m:GetCenter()
+            if cx and cx < (UIParent:GetWidth() / 2) then
+                GameTooltip:SetPoint("TOPLEFT", m, "TOPRIGHT", 6, 0)
+            else
+                GameTooltip:SetPoint("TOPRIGHT", m, "TOPLEFT", -6, 0)
+            end
+            GameTooltip:AddLine(title:gsub("^%s+", ""), 1, 1, 1)
+            GameTooltip:AddLine(tipText, 0.78, 0.84, 0.92, true)
+            GameTooltip:Show()
+        end)
+        btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    end
+
     mn.toggles = {}
     local toggleDefs = {
         { header = "VIEW" },
-        { label = "Watchlist Only",        get = function(d) return d.watchlistOnly end,       set = function(d, v) d.watchlistOnly = v; CP:RefreshFriendsOverlay() end },
-        { label = "Always Show Watchlist", get = function(d) return d.alwaysShowWatchlist end, set = function(d, v) d.alwaysShowWatchlist = v; CP:RefreshFriendsOverlay() end },
-        { label = "Show Offline",          get = function(d) return d.showOffline end,         set = function(d, v) d.showOffline = v; CP:RefreshFriendsOverlay() end },
-        { label = "In-Game Friends",       get = function(d) return d.showGameFriends end,     set = function(d, v) d.showGameFriends = v; CP:RefreshFriendsOverlay() end },
-        { label = "Transparent Mode",      get = function(d) return d.transparent end,         set = function(d, v) d.transparent = v; CP:ApplyFriendsOverlayTheme() end },
-        { label = "Fade in Combat",        get = function(d) return d.fadeInCombat end,        set = function(d, v) d.fadeInCombat = v; UpdateOverlayOnUpdateScript() end },
-        { label = "Lock Position & Size",  get = function(d) return d.locked end,              set = function(d, v) d.locked = v; CP:ApplyFriendsOverlayTheme() end },
+        { label = "Watchlist Only",        tip = "Only display friends and characters you have checked on your Watchlist.", get = function(d) return d.watchlistOnly end,       set = function(d, v) d.watchlistOnly = v; CP:RefreshFriendsOverlay() end },
+        { label = "Always Show Watchlist", tip = "Keep watchlisted friends visible even when offline (while Show Offline is off).", get = function(d) return d.alwaysShowWatchlist end, set = function(d, v) d.alwaysShowWatchlist = v; CP:RefreshFriendsOverlay() end },
+        { label = "Show Offline",          tip = "Show all offline friends dimmed at the bottom of the overlay.", get = function(d) return d.showOffline end,         set = function(d, v) d.showOffline = v; CP:RefreshFriendsOverlay() end },
+        { label = "In-Game Friends",       tip = "Include non-Battle.net WoW character friends in the overlay.", get = function(d) return d.showGameFriends end,     set = function(d, v) d.showGameFriends = v; CP:RefreshFriendsOverlay() end },
+        { label = "Transparent Mode",      tip = "Hide the overlay background, header, and buttons until you hover over it.", get = function(d) return d.transparent end,         set = function(d, v) d.transparent = v; CP:ApplyFriendsOverlayTheme() end },
+        { label = "Fade in Combat",        tip = "Dim the overlay to 35% opacity in combat. Snaps back to 100% on hover or unread whispers.", get = function(d) return d.fadeInCombat end,        set = function(d, v) d.fadeInCombat = v; UpdateOverlayOnUpdateScript() end },
+        { label = "Lock Position & Size",  tip = "Prevent accidentally dragging or resizing the overlay.", get = function(d) return d.locked end,              set = function(d, v) d.locked = v; CP:ApplyFriendsOverlayTheme() end },
         { header = "ALERTS" },
-        { label = "Enable Alerts",         get = function(d) return d.notifyEnabled end,       set = function(d, v) d.notifyEnabled = v; if CP.UpdateWidget then CP:UpdateWidget() end; if CP.UpdateMinimapBadge then CP:UpdateMinimapBadge() end; CP:RefreshFriendsOverlay() end },
-        { label = "  Battle.net Friends",  get = function(d) return d.notifyBNet end,          set = function(d, v) d.notifyBNet = v; if CP.UpdateWidget then CP:UpdateWidget() end; if CP.UpdateMinimapBadge then CP:UpdateMinimapBadge() end; CP:RefreshFriendsOverlay() end },
-        { label = "  Watchlist & Added",   get = function(d) return d.notifyListed end,        set = function(d, v) d.notifyListed = v; if CP.UpdateWidget then CP:UpdateWidget() end; if CP.UpdateMinimapBadge then CP:UpdateMinimapBadge() end; CP:RefreshFriendsOverlay() end },
-        { label = "  Everyone Else",       get = function(d) return d.notifyOthers end,        set = function(d, v) d.notifyOthers = v; if CP.UpdateWidget then CP:UpdateWidget() end; if CP.UpdateMinimapBadge then CP:UpdateMinimapBadge() end; CP:RefreshFriendsOverlay() end },
-        { label = "VIP Alert in Combat",   get = function(d) return d.vipInCombat end,         set = function(d, v) d.vipInCombat = v end },
-        { label = "Online Sound",          get = function(d) return d.onlineSound end,         set = function(d, v) d.onlineSound = v end },
+        { label = "Enable Alerts",         tip = "Master switch for whisper notifications. Uncheck to silence all alerts (None).", get = function(d) return d.notifyEnabled end,       set = function(d, v) d.notifyEnabled = v; if CP.UpdateWidget then CP:UpdateWidget() end; if CP.UpdateMinimapBadge then CP:UpdateMinimapBadge() end; CP:RefreshFriendsOverlay() end },
+        { label = "  Battle.net Friends",  tip = "Show sounds, popups, and badges for whispers from Battle.net friends.", get = function(d) return d.notifyBNet end,          set = function(d, v) d.notifyBNet = v; if CP.UpdateWidget then CP:UpdateWidget() end; if CP.UpdateMinimapBadge then CP:UpdateMinimapBadge() end; CP:RefreshFriendsOverlay() end },
+        { label = "  Watchlist & Added",   tip = "Show sounds, popups, and badges for watchlisted friends and manually added characters.", get = function(d) return d.notifyListed end,        set = function(d, v) d.notifyListed = v; if CP.UpdateWidget then CP:UpdateWidget() end; if CP.UpdateMinimapBadge then CP:UpdateMinimapBadge() end; CP:RefreshFriendsOverlay() end },
+        { label = "  Everyone Else",       tip = "Show sounds, popups, and badges for whispers from non-friends and other players.", get = function(d) return d.notifyOthers end,        set = function(d, v) d.notifyOthers = v; if CP.UpdateWidget then CP:UpdateWidget() end; if CP.UpdateMinimapBadge then CP:UpdateMinimapBadge() end; CP:RefreshFriendsOverlay() end },
+        { label = "VIP Alert in Combat",   tip = "Play your VIP sound and flash the taskbar immediately if a watchlisted friend whispers you during combat (others stay queued).", get = function(d) return d.vipInCombat end,         set = function(d, v) d.vipInCombat = v end },
+        { label = "Online Sound",          tip = "Play a subtle Battle.net toast sound when a tracked friend comes online.", get = function(d) return d.onlineSound end,         set = function(d, v) d.onlineSound = v end },
         { header = "ROW DISPLAY" },
-        { label = "Class Icons",      get = function(d) return d.classIcon end,       set = function(d, v) d.classIcon = v; RenderOverlay() end },
-        { label = "Character Name",   get = function(d) return d.showChar end,        set = function(d, v) d.showChar = v; RenderOverlay() end },
-        { label = "Level",            get = function(d) return d.showLevel end,       set = function(d, v) d.showLevel = v; RenderOverlay() end },
-        { label = "Location / Zone",  get = function(d) return d.showZone end,        set = function(d, v) d.showZone = v; RenderOverlay() end },
-        { label = "Status Duration",  get = function(d) return d.showDuration end,    set = function(d, v) d.showDuration = v; RenderOverlay() end },
-        { label = "Prefer BattleTag", get = function(d) return d.preferBattleTag end, set = function(d, v) d.preferBattleTag = v; RenderOverlay() end },
+        { label = "Class Icons",           tip = "Show WoW class icons (or Blizzard game icons for friends in other games).", get = function(d) return d.classIcon end,       set = function(d, v) d.classIcon = v; RenderOverlay() end },
+        { label = "Character Name",        tip = "Show the active character name (or Blizzard game name) in the middle column.", get = function(d) return d.showChar end,        set = function(d, v) d.showChar = v; RenderOverlay() end },
+        { label = "Level",                 tip = "Show the character's current level next to their character name.", get = function(d) return d.showLevel end,       set = function(d, v) d.showLevel = v; RenderOverlay() end },
+        { label = "Location / Zone",       tip = "Show current WoW zone or Battle.net game activity right-aligned.", get = function(d) return d.showZone end,        set = function(d, v) d.showZone = v; RenderOverlay() end },
+        { label = "Status Duration",       tip = "Show how long friends have been Offline, AFK, or DND.", get = function(d) return d.showDuration end,    set = function(d, v) d.showDuration = v; RenderOverlay() end },
+        { label = "Prefer BattleTag",      tip = "Display Battle.net friends by their BattleTag instead of their RealID name.", get = function(d) return d.preferBattleTag end, set = function(d, v) d.preferBattleTag = v; RenderOverlay() end },
     }
 
     local y = -8
@@ -2119,6 +2137,7 @@ local function BuildContextMenu()
                 def.set(db, not def.get(db))
                 RefreshContextMenu()
             end)
+            AttachMenuTip(btn, def.label, def.tip)
 
             mn.toggles[#mn.toggles + 1] = { get = def.get, box = box, boxBorder = boxBorder, dot = dot, label = lbl }
             y = y - 21
@@ -2132,7 +2151,7 @@ local function BuildContextMenu()
     y = y - 6
 
     local actionDefs = {
-        { label = "VIP Sound: Ready Check", isVipSound = true, fn = function()
+        { label = "VIP Sound: Ready Check", tip = "Click to cycle and preview the distinct alert sound played when a watchlisted friend whispers you.", isVipSound = true, fn = function()
             local db = GetDB()
             local cur = db.vipSound or "ready"
             local idx = 1
@@ -2147,8 +2166,8 @@ local function BuildContextMenu()
             end
             RefreshContextMenu()
         end },
-        { label = "Manage Watchlist...", fn = function() HideContextMenu(); CP:ToggleFriendsPicker() end },
-        { label = "Mark All Read",       fn = function()
+        { label = "Manage Watchlist...", tip = "Open the searchable picker to check/uncheck watched friends or manually add character names.", fn = function() HideContextMenu(); CP:ToggleFriendsPicker() end },
+        { label = "Mark All Read",       tip = "Clear all unread indicators across the overlay, floating bubble, minimap badge, and chat windows.", fn = function()
             HideContextMenu()
             if CP.MarkAllRead then
                 CP:MarkAllRead()
@@ -2158,7 +2177,7 @@ local function BuildContextMenu()
                 end
             end
         end },
-        { label = "Reset Pos & Size",    fn = function()
+        { label = "Reset Pos & Size",    tip = "Move the overlay back to its default position and reset any custom width.", fn = function()
             HideContextMenu()
             local db = GetDB()
             db.pos = nil
@@ -2191,6 +2210,7 @@ local function BuildContextMenu()
         if act.isVipSound then mn.vipSoundLbl = lbl end
 
         btn:SetScript("OnClick", act.fn)
+        AttachMenuTip(btn, act.isVipSound and "VIP Alert Sound" or act.label, act.tip)
         y = y - 21
     end
 
