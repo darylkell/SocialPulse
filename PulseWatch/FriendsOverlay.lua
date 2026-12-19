@@ -27,6 +27,7 @@ local FO_DEFAULTS = {
     transparent = false,
     onlineSound = false,
     pos = nil,
+    width = nil,
     watchlist = {},
     manualChars = {},
     linkedChars = {},
@@ -559,6 +560,7 @@ local function ApplyChromeVisibility(showChrome)
     local a = showChrome and 1 or 0
     if fo.title then fo.title:SetAlpha(a) end
     if fo.pickBtn then fo.pickBtn:SetAlpha(a) end
+    if fo.resizeGrip then fo.resizeGrip:SetAlpha(showChrome and 0.65 or 0) end
 end
 
 local function OnOverlayUpdate(self, elapsed)
@@ -773,7 +775,12 @@ local function RenderOverlay()
     if not db then return end
 
     local showSub = (db.showChar or db.showLevel or db.showZone) and true or false
-    fo.frame:SetWidth(showSub and WIDTH or COMPACT_WIDTH)
+    local targetW = db.width or (showSub and WIDTH or COMPACT_WIDTH)
+    if not fo.isResizing then
+        fo.frame:SetWidth(targetW)
+    end
+    local curW = fo.frame:GetWidth() or targetW
+    local nameColW = math.min(132, math.max(82, math.floor(curW * 0.34)))
 
     wipe(visibleEntries)
     for _, e in ipairs(entries) do
@@ -852,7 +859,7 @@ local function RenderOverlay()
 
             r.sub:ClearAllPoints()
             if showSub then
-                r.name:SetWidth(94)
+                r.name:SetWidth(nameColW)
                 r.sub:Show()
                 r.sub:SetPoint("LEFT", r.name, "RIGHT", 4, 0)
                 if e.unread > 0 then
@@ -1075,12 +1082,15 @@ local function BuildContextMenu()
                 if e.unread > 0 then MarkEntryRead(e, true) end
             end
         end },
-        { label = "Reset Position",      fn = function()
+        { label = "Reset Pos & Size",    fn = function()
             HideContextMenu()
-            GetDB().pos = nil
+            local db = GetDB()
+            db.pos = nil
+            db.width = nil
             if fo.frame then
                 fo.frame:ClearAllPoints()
                 fo.frame:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -240, -200)
+                RenderOverlay()
             end
         end },
     }
@@ -1391,10 +1401,17 @@ function CP:InitFriendsOverlay()
     local db = GetDB()
 
     local f = CreateFrame("Frame", "PulseWatchFriendsOverlay", UIParent, "BackdropTemplate")
-    f:SetSize(WIDTH, HEADER_H + ROW_H + 10)
+    f:SetSize((db and db.width) or WIDTH, HEADER_H + ROW_H + 10)
     f:SetFrameStrata("MEDIUM")
     f:SetClampedToScreen(true)
     f:SetMovable(true)
+    f:SetResizable(true)
+    if f.SetResizeBounds then
+        f:SetResizeBounds(160, 40, 560, 600)
+    else
+        if f.SetMinResize then f:SetMinResize(160, 40) end
+        if f.SetMaxResize then f:SetMaxResize(560, 600) end
+    end
     f:EnableMouse(true)
     f:EnableMouseWheel(true)
     f:RegisterForDrag("LeftButton")
@@ -1411,6 +1428,11 @@ function CP:InitFriendsOverlay()
             GetDB().pos = { x, y }
             selfFrame:ClearAllPoints()
             selfFrame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x, y)
+        end
+    end)
+    f:SetScript("OnSizeChanged", function()
+        if fo.isResizing then
+            RenderOverlay()
         end
     end)
     f:SetScript("OnMouseWheel", function(_, delta)
@@ -1451,6 +1473,36 @@ function CP:InitFriendsOverlay()
     fo.empty:SetText("No friends online.")
     self:TrackFont(fo.empty, 10)
     fo.empty:Hide()
+
+    local grip = CreateFrame("Button", nil, f)
+    grip:SetSize(14, 14)
+    grip:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -2, 2)
+    grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+    grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+    grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+    grip:SetAlpha(0.65)
+    grip:SetScript("OnMouseDown", function()
+        -- Anchor TOPLEFT before right-edge sizing so left edge stays pinned
+        local x, y = f:GetLeft(), f:GetTop()
+        if x and y then
+            f:ClearAllPoints()
+            f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x, y)
+        end
+        fo.isResizing = true
+        f:StartSizing("RIGHT")
+    end)
+    grip:SetScript("OnMouseUp", function()
+        f:StopMovingOrSizing()
+        fo.isResizing = false
+        local d = GetDB()
+        d.width = math.floor((f:GetWidth() or WIDTH) + 0.5)
+        local x, y = f:GetLeft(), f:GetTop()
+        if x and y then
+            d.pos = { x, y }
+        end
+        RenderOverlay()
+    end)
+    fo.resizeGrip = grip
 
     -- Friend list & presence events
     local ev = CreateFrame("Frame")
