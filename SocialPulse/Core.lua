@@ -220,12 +220,30 @@ function CP:StripRealm(name)
     return short or name
 end
 
-function CP:NormalizeKey(name, isBNet, bnetID)
-    if isBNet and bnetID then
-        return "bnet:" .. tostring(bnetID)
+function CP:NormalizeKey(name, isBNet, bnetID, battleTag)
+    if isBNet then
+        if battleTag and battleTag ~= "" then
+            return "bnet:" .. string.lower(battleTag)
+        end
+        if bnetID then
+            return "bnet:" .. tostring(bnetID)
+        end
     end
     local clean = tostring(name or ""):gsub("%s+", "")
     return "char:" .. string.lower(clean)
+end
+
+function CP:ResolveBNetAccountInfo(bnetID)
+    if not bnetID then return nil, nil end
+    if C_BattleNet and C_BattleNet.GetAccountInfoByID then
+        local ok, info = pcall(C_BattleNet.GetAccountInfoByID, bnetID)
+        if ok and type(info) == "table" then
+            local accName = (not IsSecret(info.accountName) and type(info.accountName) == "string" and info.accountName ~= "") and info.accountName or nil
+            local tag = (not IsSecret(info.battleTag) and type(info.battleTag) == "string" and info.battleTag ~= "") and info.battleTag or nil
+            return accName, tag
+        end
+    end
+    return nil, nil
 end
 
 function CP:GetClassHex(classFile)
@@ -405,9 +423,41 @@ function CP:LookupPlayerMeta(name)
     return meta
 end
 
-function CP:GetOrCreateConversation(name, isBNet, bnetID, guid)
-    local key = self:NormalizeKey(name, isBNet, bnetID)
-    local conv = SocialPulseDB.conversations[key]
+function CP:GetOrCreateConversation(name, isBNet, bnetID, guid, battleTag)
+    local conv, key
+    if isBNet then
+        local accName, resolvedTag = self:ResolveBNetAccountInfo(bnetID)
+        battleTag = (battleTag and battleTag ~= "") and battleTag or resolvedTag
+        if (not name or name == "") and accName then
+            name = accName
+        end
+        -- Match existing B.net conversation by persistent BattleTag first
+        if battleTag then
+            local tagLow = string.lower(battleTag)
+            for k, c in pairs(SocialPulseDB.conversations) do
+                if c and c.isBNet and c.battleTag and string.lower(c.battleTag) == tagLow then
+                    conv = c
+                    key = k
+                    break
+                end
+            end
+        end
+        -- Fall back to legacy numeric bnetID key if not owned by a different BattleTag
+        if not conv and bnetID then
+            local legacyKey = "bnet:" .. tostring(bnetID)
+            local c = SocialPulseDB.conversations[legacyKey]
+            if c and c.isBNet and (not c.battleTag or (battleTag and string.lower(c.battleTag) == string.lower(battleTag))) then
+                conv = c
+                key = legacyKey
+            end
+        end
+        key = key or self:NormalizeKey(name, true, bnetID, battleTag)
+        conv = conv or SocialPulseDB.conversations[key]
+    else
+        key = self:NormalizeKey(name, false, nil)
+        conv = SocialPulseDB.conversations[key]
+    end
+
     if not conv then
         local meta = isBNet and { isFriend = true, online = true } or self:LookupPlayerMeta(name)
         local classFile = meta.classFile
@@ -425,6 +475,7 @@ function CP:GetOrCreateConversation(name, isBNet, bnetID, guid)
             shortName = self:StripRealm(name),
             isBNet = isBNet and true or false,
             bnetID = bnetID,
+            battleTag = isBNet and battleTag or nil,
             classFile = classFile,
             zone = meta.zone,
             level = meta.level,
@@ -441,10 +492,14 @@ function CP:GetOrCreateConversation(name, isBNet, bnetID, guid)
         }
         SocialPulseDB.conversations[key] = conv
     else
-        -- Refresh metadata if newly available
-        if name and name ~= "" and not conv.isBNet then
+        -- Refresh metadata if newly available (including live B.net K-string name & session ID)
+        if name and name ~= "" then
             conv.name = name
             conv.shortName = self:StripRealm(name)
+        end
+        if conv.isBNet then
+            if bnetID then conv.bnetID = bnetID end
+            if battleTag then conv.battleTag = battleTag end
         end
         if guid and not IsSecret(guid) and not conv.classFile and GetPlayerInfoByGUID then
             local ok, _, engClass = pcall(GetPlayerInfoByGUID, guid)
@@ -2592,7 +2647,7 @@ function CP:FormatConversationExport(key)
     for i = 1, #conv.messages do
         local m = conv.messages[i]
         local ts = m.time and date("%Y-%m-%d %H:%M", m.time) or ""
-        local who = (m.dir == "out") and self:L("YOU") or (m.sender or conv.shortName or conv.name)
+        local who = (m.dir == "out") and self:L("YOU") or (conv.isBNet and (conv.shortName or conv.name) or m.sender or conv.shortName or conv.name)
         table.insert(lines, string.format("[%s] %s%s: %s", ts, who, self:FormatExportMeta(m), self:StripWoWFormatting(m.text)))
     end
     return table.concat(lines, "\n")
@@ -2830,6 +2885,14 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
         end
         if not SocialPulseDB.conversations then
             SocialPulseDB.conversations = {}
+        end
+        -- Battle.net K-strings (|Kq...|k) are session-ephemeral and map to different friends on next login
+        for _, conv in pairs(SocialPulseDB.conversations) do
+            if conv and conv.isBNet and type(conv.name) == "string" and conv.name:find("|K", 1, true) then
+                local fallback = (conv.battleTag and conv.battleTag:match("^([^#]+)")) or conv.battleTag or "Battle.net Friend"
+                conv.name = fallback
+                conv.shortName = fallback
+            end
         end
         if not SocialPulseDB.channels then
             SocialPulseDB.channels = {}

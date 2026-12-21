@@ -1025,7 +1025,8 @@ local function FormatCompactFeedGroup(g, conv, isChannel, activeQ, theme)
     local isOut = (g.dir == "out")
     local groupClass = g.classFile or ((not isChannel and not isOut and conv) and conv.classFile) or nil
     local nameHex = isOut and (theme.accentHex or "EED082") or CP:GetClassHex(groupClass)
-    local senderName = isOut and CP:L("YOU") or (g.sender or (conv and (conv.shortName or conv.name)) or "?")
+    local senderName = isOut and CP:L("YOU")
+        or ((not isChannel and conv and conv.isBNet) and (conv.shortName or conv.name) or g.sender or (conv and (conv.shortName or conv.name)) or "?")
 
     local tagPrefix = ""
     if isChannel and g.tag == "RW" then

@@ -54,6 +54,14 @@ function CP:ShowCombatSummaryToast(count, singleKey)
     if not toastFrame then return end
     local conv = singleKey and SocialPulseDB and SocialPulseDB.conversations and SocialPulseDB.conversations[singleKey]
     if conv then
+        local msgs = conv.messages or {}
+        for i = #msgs, 1, -1 do
+            if msgs[i] and msgs[i].dir == "in" and msgs[i].text then
+                local text = (count and count > 1) and (string.format("(+%d) ", count - 1) .. msgs[i].text) or msgs[i].text
+                self:ShowToast(conv, text)
+                return
+            end
+        end
         activeToastKey = singleKey
         local hex = self:GetClassHex(conv.classFile)
         local tag = conv.isBNet and "|cff00B4FF[BNet]|r " or ""

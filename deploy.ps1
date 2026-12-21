@@ -10,5 +10,5 @@ if (-not (Test-Path $AddOnsDir)) {
     exit 1
 }
 
-Copy-Item -Path $source -Destination $dest -Recurse -Force
+Copy-Item -Path $source -Destination $AddOnsDir -Recurse -Force
 Write-Host "Deployed SocialPulse to $dest — run /reload in WoW."

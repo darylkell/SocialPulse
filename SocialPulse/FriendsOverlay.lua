@@ -128,6 +128,29 @@ local function RecordBNetChar(db, bnetKey, charName, realm, classFile, level, zo
     rec.lastSeen = time()
 end
 
+local function IsKString(s)
+    return type(s) == "string" and s:find("|K", 1, true) ~= nil
+end
+
+local function IsBNetConvForEntry(conv, e)
+    if not (conv and e and conv.isBNet and e.isBNet) then return false end
+    -- Persistent BattleTag is authoritative when present on both sides
+    if conv.battleTag and e.tag then
+        return string.lower(conv.battleTag) == string.lower(e.tag)
+    end
+    -- Session bnetID is authoritative when both have IDs (never fall through to K-string name matching)
+    if conv.bnetID and e.bnetID then
+        return tostring(conv.bnetID) == tostring(e.bnetID)
+    end
+    -- Plain (non-K-string) name / BattleTag fallback only when IDs are absent
+    local cname = conv.name and not IsKString(conv.name) and string.lower(conv.name) or nil
+    if not cname then return false end
+    if e.tag and cname == string.lower(e.tag) then return true end
+    if e.tagShort and cname == string.lower(e.tagShort) then return true end
+    if e.bnName and not IsKString(e.bnName) and cname == string.lower(e.bnName) then return true end
+    return false
+end
+
 local function SyncConversationFromEntry(conv, e)
     if not conv or not e then return false end
     local newOnline = e.online and true or false
@@ -141,6 +164,21 @@ local function SyncConversationFromEntry(conv, e)
     conv.level = newLevel
     conv.zone = newZone
     conv.charName = newChar
+    if conv.isBNet and e.isBNet then
+        local newName = e.bnName or e.name
+        if newName and newName ~= "" and conv.name ~= newName then
+            conv.name = newName
+            conv.shortName = CP:StripRealm(newName)
+            changed = true
+        end
+        if e.bnetID and conv.bnetID ~= e.bnetID then
+            conv.bnetID = e.bnetID
+            changed = true
+        end
+        if e.tag and conv.battleTag ~= e.tag then
+            conv.battleTag = e.tag
+        end
+    end
     return changed
 end
 
@@ -338,23 +376,13 @@ local function GetMatchingConversations(e)
         end
     end
 
-    local bnNameLow = e.bnName and string.lower(e.bnName) or nil
-    local tagLow = e.tag and string.lower(e.tag) or nil
-    local tagShortLow = e.tagShort and string.lower(e.tagShort) or nil
     local seenConv = {}
 
     for _, conv in pairs(SocialPulseDB.conversations) do
         if conv and not seenConv[conv.key] then
             local hit = false
             if e.isBNet and conv.isBNet then
-                if e.bnetID and conv.bnetID and tostring(conv.bnetID) == tostring(e.bnetID) then
-                    hit = true
-                else
-                    local cname = conv.name and string.lower(conv.name) or nil
-                    if cname and (cname == bnNameLow or cname == tagLow or cname == tagShortLow) then
-                        hit = true
-                    end
-                end
+                hit = IsBNetConvForEntry(conv, e)
             elseif not conv.isBNet then
                 local cshort = conv.name and string.lower(CP:StripRealm(conv.name)) or nil
                 if cshort and charSet[cshort] then
@@ -431,7 +459,7 @@ local function OpenEntryChat(e)
         SyncConversationFromEntry(bestConv, e)
     elseif not targetKey then
         if e.isBNet and e.bnetID then
-            local conv = CP:GetOrCreateConversation(e.bnName or e.name, true, e.bnetID, nil)
+            local conv = CP:GetOrCreateConversation(e.bnName or e.name, true, e.bnetID, nil, e.tag)
             if conv then
                 conv.isRequest = false
                 SyncConversationFromEntry(conv, e)
@@ -849,14 +877,8 @@ end
 local function FindBNetEntryForConv(conv)
     if not conv then return nil end
     for _, e in ipairs(entries) do
-        if e.isBNet then
-            if conv.bnetID and e.bnetID and tostring(e.bnetID) == tostring(conv.bnetID) then
-                return e
-            elseif conv.name and ((e.bnName and string.lower(conv.name) == string.lower(e.bnName))
-                or (e.tag and string.lower(conv.name) == string.lower(e.tag))
-                or (e.tagShort and string.lower(conv.name) == string.lower(e.tagShort))) then
-                return e
-            end
+        if IsBNetConvForEntry(conv, e) then
+            return e
         end
     end
     return nil
@@ -1027,8 +1049,101 @@ function CP:GetConversationOfflineDuration(conv)
     return FormatDuration(GetStatusDurationSec(db, match))
 end
 
-local BC_ROWS = 8
 local BC_ROW_H = 24
+local BC_DEF_W, BC_DEF_H = 480, 360
+local BC_MIN_W, BC_MIN_H = 360, 220
+local BC_MAX_W, BC_MAX_H = 820, 720
+
+local function SaveBNetCharsLayout()
+    if not bc.frame then return end
+    local db = GetDB()
+    if not db then return end
+    local x, y = bc.frame:GetLeft(), bc.frame:GetTop()
+    if x and y then
+        db.charsPos = { math.floor(x + 0.5), math.floor(y + 0.5) }
+    end
+    local w, h = bc.frame:GetWidth(), bc.frame:GetHeight()
+    if w and h then
+        db.charsSize = { math.floor(w + 0.5), math.floor(h + 0.5) }
+    end
+end
+
+local function GetBCRow(i)
+    if bc.rows[i] then return bc.rows[i] end
+    local f = bc.frame
+    local row = CreateFrame("Frame", nil, f)
+    row:SetHeight(BC_ROW_H)
+    row:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -64 - (i - 1) * BC_ROW_H)
+    row:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, -64 - (i - 1) * BC_ROW_H)
+
+    row.zebra = row:CreateTexture(nil, "BACKGROUND")
+    row.zebra:SetAllPoints()
+    row.zebra:SetColorTexture(1, 1, 1, 0.035)
+    row.zebra:Hide()
+
+    row.icon = row:CreateTexture(nil, "ARTWORK")
+    row.icon:SetSize(14, 14)
+    row.icon:SetPoint("LEFT", row, "LEFT", 4, 0)
+    row.icon:SetTexture(CLASS_ICONS)
+    row.icon:Hide()
+
+    row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    row.name:SetPoint("LEFT", row, "LEFT", 22, 0)
+    row.name:SetWidth(140)
+    row.name:SetJustifyH("LEFT")
+    row.name:SetWordWrap(false)
+    CP:TrackFont(row.name, 10)
+
+    row.delBtn = CP:CreateModernBtn(row, 18, 16, "X", function()
+        if not (row.ck and bc.bnetKey) then return end
+        if StaticPopupDialogs and StaticPopup_Show then
+            StaticPopupDialogs["SOCIALPULSE_DELETE_BNET_CHAR"] = StaticPopupDialogs["SOCIALPULSE_DELETE_BNET_CHAR"] or {
+                text = "Remove \"%s\" from known characters?",
+                button1 = OKAY or "OK",
+                button2 = CANCEL or "Cancel",
+                timeout = 0,
+                whileDead = true,
+                hideOnEscape = true,
+                preferredIndex = 3,
+                OnAccept = function(_, data)
+                    if not (data and data.bnetKey and data.ck) then return end
+                    local db = GetDB()
+                    if db and db.bnetChars[data.bnetKey] then
+                        db.bnetChars[data.bnetKey][data.ck] = nil
+                    end
+                    if db and db.linkedChars[data.ck] == data.bnetKey then
+                        db.linkedChars[data.ck] = nil
+                    end
+                    bc.render()
+                end,
+            }
+            StaticPopup_Show("SOCIALPULSE_DELETE_BNET_CHAR", row.charName or row.ck:sub(3), nil, {
+                bnetKey = bc.bnetKey,
+                ck = row.ck,
+            })
+        end
+    end)
+    row.delBtn:SetPoint("RIGHT", row, "RIGHT", -2, 0)
+
+    row.seen = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    row.seen:SetPoint("RIGHT", row.delBtn, "LEFT", -6, 0)
+    row.seen:SetWidth(58)
+    row.seen:SetJustifyH("RIGHT")
+    row.seen:SetWordWrap(false)
+    CP:TrackFont(row.seen, 9)
+
+    row.loc = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    row.loc:SetPoint("LEFT", row.name, "RIGHT", 6, 0)
+    row.loc:SetPoint("RIGHT", row.seen, "LEFT", -6, 0)
+    row.loc:SetJustifyH("LEFT")
+    row.loc:SetWordWrap(false)
+    row.loc:SetTextColor(0.74, 0.80, 0.88)
+    CP:TrackFont(row.loc, 10)
+
+    row:Hide()
+    bc.rows[i] = row
+    return row
+end
 
 local function RenderBNetCharsPopup()
     if not (bc.frame and bc.frame:IsShown() and bc.bnetKey) then return end
@@ -1094,18 +1209,28 @@ local function RenderBNetCharsPopup()
         return string.lower(a.name) < string.lower(b.name)
     end)
 
+    local curW = bc.frame:GetWidth() or BC_DEF_W
+    local curH = bc.frame:GetHeight() or BC_DEF_H
+    local visRows = math.max(3, math.floor((curH - 116) / BC_ROW_H))
+    local nameW = math.max(120, math.min(200, math.floor(curW * 0.28)))
+    if bc.hdrLoc then
+        bc.hdrLoc:ClearAllPoints()
+        bc.hdrLoc:SetPoint("TOPLEFT", bc.frame, "TOPLEFT", 12 + 22 + nameW + 6, -49)
+    end
+
     bc.list = list
-    local maxOff = math.max(0, #list - BC_ROWS)
+    local maxOff = math.max(0, #list - visRows)
     bc.offset = math.max(0, math.min(bc.offset or 0, maxOff))
 
     local now = time()
     bc.empty:SetShown(#list == 0)
-    bc.scrollHint:SetShown(#list > BC_ROWS)
+    bc.scrollHint:SetShown(#list > visRows)
 
-    for i = 1, BC_ROWS do
-        local row = bc.rows[i]
-        local c = list[i + bc.offset]
+    for i = 1, math.max(visRows, #bc.rows) do
+        local c = (i <= visRows) and list[i + bc.offset] or nil
         if c then
+            local row = GetBCRow(i)
+            row.name:SetWidth(nameW)
             row.ck = c.ck
             row.charName = c.name
             row.zebra:SetShown(i % 2 == 0)
@@ -1142,27 +1267,55 @@ local function RenderBNetCharsPopup()
             end
 
             row:Show()
-        else
-            row.ck = nil
-            row.charName = nil
-            row:Hide()
+        elseif bc.rows[i] then
+            bc.rows[i].ck = nil
+            bc.rows[i].charName = nil
+            bc.rows[i]:Hide()
         end
     end
 end
 
 local function BuildBNetCharsPopup()
     if bc.frame then return end
+    local db = GetDB()
     local f = CreateFrame("Frame", "SocialPulseBNetCharsFrame", UIParent, "BackdropTemplate")
-    f:SetSize(410, 294)
-    f:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
+    local initW = (db and type(db.charsSize) == "table" and tonumber(db.charsSize[1])) or BC_DEF_W
+    local initH = (db and type(db.charsSize) == "table" and tonumber(db.charsSize[2])) or BC_DEF_H
+    initW = math.max(BC_MIN_W, math.min(BC_MAX_W, initW))
+    initH = math.max(BC_MIN_H, math.min(BC_MAX_H, initH))
+    f:SetSize(initW, initH)
+    if db and type(db.charsPos) == "table" and tonumber(db.charsPos[1]) and tonumber(db.charsPos[2]) then
+        f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", db.charsPos[1], db.charsPos[2])
+    else
+        f:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
+    end
     f:SetFrameStrata("DIALOG")
     f:SetClampedToScreen(true)
     f:SetMovable(true)
+    f:SetResizable(true)
+    if f.SetResizeBounds then
+        f:SetResizeBounds(BC_MIN_W, BC_MIN_H, BC_MAX_W, BC_MAX_H)
+    else
+        if f.SetMinResize then f:SetMinResize(BC_MIN_W, BC_MIN_H) end
+        if f.SetMaxResize then f:SetMaxResize(BC_MAX_W, BC_MAX_H) end
+    end
     f:EnableMouse(true)
     f:EnableMouseWheel(true)
     f:RegisterForDrag("LeftButton")
     f:SetScript("OnDragStart", f.StartMoving)
-    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    f:SetScript("OnDragStop", function(selfFrame)
+        selfFrame:StopMovingOrSizing()
+        local x, y = selfFrame:GetLeft(), selfFrame:GetTop()
+        if x and y then
+            selfFrame:ClearAllPoints()
+            selfFrame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x, y)
+        end
+        SaveBNetCharsLayout()
+    end)
+    f:SetScript("OnHide", SaveBNetCharsLayout)
+    f:SetScript("OnSizeChanged", function()
+        RenderBNetCharsPopup()
+    end)
     f:Hide()
     table.insert(UISpecialFrames, "SocialPulseBNetCharsFrame")
     CP:RegisterFontRoot(f)
@@ -1197,9 +1350,10 @@ local function BuildBNetCharsPopup()
     CP:TrackFont(hdrChar, 9)
 
     local hdrLoc = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    hdrLoc:SetPoint("TOPLEFT", f, "TOPLEFT", 156, -49)
+    hdrLoc:SetPoint("TOPLEFT", f, "TOPLEFT", 174, -49)
     hdrLoc:SetText("LAST KNOWN LOCATION")
     CP:TrackFont(hdrLoc, 9)
+    bc.hdrLoc = hdrLoc
 
     local hdrSeen = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     hdrSeen:SetPoint("TOPRIGHT", f, "TOPRIGHT", -36, -49)
@@ -1208,85 +1362,11 @@ local function BuildBNetCharsPopup()
 
     bc.empty = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     bc.empty:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -72)
+    bc.empty:SetPoint("TOPRIGHT", f, "TOPRIGHT", -16, -72)
     bc.empty:SetText("No characters recorded yet. Characters are tracked automatically when seen in WoW.")
-    bc.empty:SetWidth(374)
     bc.empty:SetJustifyH("LEFT")
     CP:TrackFont(bc.empty, 10)
     bc.empty:Hide()
-
-    for i = 1, BC_ROWS do
-        local row = CreateFrame("Frame", nil, f)
-        row:SetHeight(BC_ROW_H)
-        row:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -64 - (i - 1) * BC_ROW_H)
-        row:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, -64 - (i - 1) * BC_ROW_H)
-
-        row.zebra = row:CreateTexture(nil, "BACKGROUND")
-        row.zebra:SetAllPoints()
-        row.zebra:SetColorTexture(1, 1, 1, 0.035)
-        row.zebra:Hide()
-
-        row.icon = row:CreateTexture(nil, "ARTWORK")
-        row.icon:SetSize(14, 14)
-        row.icon:SetPoint("LEFT", row, "LEFT", 4, 0)
-        row.icon:SetTexture(CLASS_ICONS)
-        row.icon:Hide()
-
-        row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        row.name:SetPoint("LEFT", row, "LEFT", 22, 0)
-        row.name:SetWidth(120)
-        row.name:SetJustifyH("LEFT")
-        row.name:SetWordWrap(false)
-        CP:TrackFont(row.name, 10)
-
-        row.delBtn = CP:CreateModernBtn(row, 18, 16, "X", function()
-            if not (row.ck and bc.bnetKey) then return end
-            if StaticPopupDialogs and StaticPopup_Show then
-                StaticPopupDialogs["SOCIALPULSE_DELETE_BNET_CHAR"] = StaticPopupDialogs["SOCIALPULSE_DELETE_BNET_CHAR"] or {
-                    text = "Remove \"%s\" from known characters?",
-                    button1 = OKAY or "OK",
-                    button2 = CANCEL or "Cancel",
-                    timeout = 0,
-                    whileDead = true,
-                    hideOnEscape = true,
-                    preferredIndex = 3,
-                    OnAccept = function(_, data)
-                        if not (data and data.bnetKey and data.ck) then return end
-                        local db = GetDB()
-                        if db and db.bnetChars[data.bnetKey] then
-                            db.bnetChars[data.bnetKey][data.ck] = nil
-                        end
-                        if db and db.linkedChars[data.ck] == data.bnetKey then
-                            db.linkedChars[data.ck] = nil
-                        end
-                        RenderBNetCharsPopup()
-                    end,
-                }
-                StaticPopup_Show("SOCIALPULSE_DELETE_BNET_CHAR", row.charName or row.ck:sub(3), nil, {
-                    bnetKey = bc.bnetKey,
-                    ck = row.ck,
-                })
-            end
-        end)
-        row.delBtn:SetPoint("RIGHT", row, "RIGHT", -2, 0)
-
-        row.seen = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        row.seen:SetPoint("RIGHT", row.delBtn, "LEFT", -6, 0)
-        row.seen:SetWidth(54)
-        row.seen:SetJustifyH("RIGHT")
-        row.seen:SetWordWrap(false)
-        CP:TrackFont(row.seen, 9)
-
-        row.loc = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-        row.loc:SetPoint("LEFT", row.name, "RIGHT", 6, 0)
-        row.loc:SetPoint("RIGHT", row.seen, "LEFT", -6, 0)
-        row.loc:SetJustifyH("LEFT")
-        row.loc:SetWordWrap(false)
-        row.loc:SetTextColor(0.74, 0.80, 0.88)
-        CP:TrackFont(row.loc, 10)
-
-        row:Hide()
-        bc.rows[i] = row
-    end
 
     bc.scrollHint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     bc.scrollHint:SetPoint("BOTTOM", f, "BOTTOM", 0, 38)
@@ -1296,7 +1376,7 @@ local function BuildBNetCharsPopup()
 
     -- Manual alt link bar
     local linkBox = CreateFrame("EditBox", nil, f, "BackdropTemplate")
-    linkBox:SetSize(296, 22)
+    linkBox:SetHeight(22)
     linkBox:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 12, 12)
     linkBox:SetFontObject("GameFontHighlightSmall")
     linkBox:SetTextInsets(8, 8, 0, 0)
@@ -1324,7 +1404,29 @@ local function BuildBNetCharsPopup()
     linkBox:SetScript("OnEnterPressed", DoLinkAlt)
 
     local linkBtn = CP:CreateModernBtn(f, 80, 22, "+ Link Alt", DoLinkAlt)
-    linkBtn:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -12, 12)
+    linkBtn:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -18, 12)
+    linkBox:SetPoint("RIGHT", linkBtn, "LEFT", -6, 0)
+
+    local grip = CreateFrame("Button", nil, f)
+    grip:SetSize(14, 14)
+    grip:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -2, 2)
+    grip:SetFrameLevel(f:GetFrameLevel() + 10)
+    grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+    grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+    grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+    grip:SetScript("OnMouseDown", function()
+        local x, y = f:GetLeft(), f:GetTop()
+        if x and y then
+            f:ClearAllPoints()
+            f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x, y)
+        end
+        f:StartSizing("BOTTOMRIGHT")
+    end)
+    grip:SetScript("OnMouseUp", function()
+        f:StopMovingOrSizing()
+        SaveBNetCharsLayout()
+        RenderBNetCharsPopup()
+    end)
 
     f:SetScript("OnMouseWheel", function(_, delta)
         bc.offset = (bc.offset or 0) - delta * 2
